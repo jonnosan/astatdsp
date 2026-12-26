@@ -3,7 +3,7 @@
 What a complete page for a device with our own firmware must have (jtx-studio `.claude/skills/web-editor/SKILL.md`), and how far
 this one is (26 Dec 2026, phase 1 plus the Firmware tab). "Demo" means: gone through on the demo unit by `tests/browser.py` in
 headless Chrome at 1280 and 390 px and in a 700 px high window. **Nothing has been tried on a unit through this page yet**: every
-row's unit test is open, and `src/tried.ts` labels every part UNTESTED ON A UNIT.
+row's unit test is open, and `src/tried.ts` labels the parts not yet tried on a unit through the page. Tried on our unit through the public page (26 Dec 2026): connecting, making the file, installing, checking, going back to stock and on to 3.0.05 again.
 
 | State | Means |
 |---|---|

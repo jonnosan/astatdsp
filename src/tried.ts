@@ -9,7 +9,7 @@ export interface Trial {
 }
 const DEMO = "On the demo unit only";
 export const TRIALS = {
-  connect: { part: "Connecting, the ping and which build answers", state: "untested", how: `${DEMO}; our own tool's ping answered on the unit (3.0.01 to 3.0.04)` },
+  connect: { part: "Connecting, the ping and which build answers", state: "unit", how: "On our A-Station through this page from its public address, 26 Dec 2026: through a MIDI bridge (IAC) to a network hub; it answered 18 05; remembered ports reopened by themselves" },
   panel: { part: "The display and the five lights, live", state: "untested", how: `${DEMO}; the same op read the unit with our own tool on 3.0.03` },
   keys: { part: "The panel's keys from the page", state: "untested", how: `${DEMO}; key events worked on the unit with our own tool on 3.0.03` },
   knobs: { part: "The knobs from the page (as the unit's own knob)", state: "untested", how: `${DEMO}; one knob reading worked on the unit with our own tool` },
@@ -17,10 +17,10 @@ export const TRIALS = {
   fromUnit: { part: "A knob turned on the unit showing on the page", state: "untested", how: `${DEMO}; the unit's CCs were seen on the Tx channel with our own tool` },
   dumps: { part: "Reading the channels and the current sound", state: "untested", how: `${DEMO}; both dumps answered our own tool` },
   backup: { part: "Backing up the sound and the globals to files", state: "untested", how: DEMO },
-  make: { part: "Making OS 3.0.05 from Novation's file in the browser", state: "untested", how: "In the tests, from Novation's own file: the same bytes as our build, by SHA-256. Not yet in a browser" },
-  install: { part: "Sending the firmware to the unit in update mode", state: "untested", how: `${DEMO}, with a lost block; our own tool sent 3.0.01 to 3.0.04 the same way` },
-  check: { part: "Checking that it took", state: "untested", how: DEMO },
-  back: { part: "Going back to Novation's OS 2.1.02", state: "untested", how: `${DEMO}; not done on our unit with any tool since 3.0.01` },
+  make: { part: "Making OS 3.0.05 from Novation's file in the browser", state: "unit", how: "On our A-Station through this page from its public address, 26 Dec 2026: in Chrome, the same file as our build by SHA-256 (cfc4e85a…), three times" },
+  install: { part: "Sending the firmware to the unit in update mode", state: "unit", how: "On our A-Station through this page from its public address, 26 Dec 2026: 3.0.04 to 3.0.05, and stock to 3.0.05, each 145 of 145 then tn oF. One send cut off at 136 when the network to the hub dropped: nothing was written, as the page says" },
+  check: { part: "Checking that it took", state: "unit", how: "On our A-Station through this page from its public address, 26 Dec 2026: Installed, 18 05, both times. After going back, its first wording was wrong (fixed: it now asks Novation's own globals request; that fixed version is tried on the demo unit only)" },
+  back: { part: "Going back to Novation's OS 2.1.02", state: "unit", how: "On our A-Station through this page from its public address, 26 Dec 2026: Novation's file unchanged, 98 messages, tn oF; it started 21, its globals answered 11 02, the page's questions went unanswered; then on to 3.0.05 again" },
   recover: { part: "Recovery when it doesn't start", state: "untested", how: "Not tried. MODE at power-on reached update mode on our unit every time" },
 } satisfies Record<string, Trial> as Record<string, Trial>;
 export type TrialId = "connect" | "panel" | "keys" | "knobs" | "ccs" | "fromUnit" | "dumps" | "backup" | "make" | "install" | "check" | "back" | "recover";
