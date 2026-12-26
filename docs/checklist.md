@@ -1,0 +1,82 @@
+# The checklist
+
+What a complete page for a device with our own firmware must have (jtx-studio `.claude/skills/web-editor/SKILL.md`), and how far
+this one is (26 Dec 2026, phase 1 plus the Firmware tab). "Demo" means: gone through on the demo unit by `tests/browser.py` in
+headless Chrome at 1280 and 390 px and in a 700 px high window. **Nothing has been tried on a unit through this page yet**: every
+row's unit test is open, and `src/tried.ts` labels every part UNTESTED ON A UNIT.
+
+| State | Means |
+|---|---|
+| demo | built, and gone through on the demo unit |
+| built | built; the last column says what was not gone through |
+| part | something of the row is missing |
+| open | not there |
+
+## The page (W)
+
+| ID | Part | State | How it is, and what is missing |
+|---|---|---|---|
+| W1 | Start screen | demo | one line, three ways in; without Web MIDI the demo comes first |
+| W2 | Demo unit | demo | a model (`src/unit.ts`), not an emulator: OS 3.0.05, 3.0.04, 3.0.03 or stock; the display, lights, keys, knobs, dumps, the monitor's refusals, update mode with PA ER on a lost block; sound by WebAudio (`src/sound.ts`, three oscillators, 12/24 dB filter, two envelopes, LFOs, reverb). Its update file is marked and refused for a real unit. **Gaps:** keypad menus, the demo song, ring mod, sync, FM, effects other than reverb |
+| W3 | Getting the firmware on | demo | rows B1 to B8; the file made by `src/firmware/` |
+| W4 | Going back, and recovery | part | Novation's file sent unchanged, by the same steps; recovery starts from what the display shows. **Gap:** not gone through on the demo unit by the browser test (the unit test does it) |
+| W5 | Every feature of the firmware | part | panel, keys, knobs (as the unit's own knob or as CC), notes. **Open:** Sounds (current sound and 400 programs), Voices (DSP: 0D stage, 09 load, 0E gate, 0C back to stock), the demo song (04/05). Tabs are there with what they will hold |
+| W6 | The front panel, live | part | the display and lights by op 07 about 8 times a second, keys by op 06, knobs by op 08, a knob turned on the unit by its CC on the Tx channel. The LFO light is drawn and marked "can't read". **Gaps:** the switches can't be moved from the page (their events aren't traced): dimmed on a real unit with the reason; not on the Start, Firmware and Help tabs |
+| W7 | Your data as files | part | the globals and the current sound to files (Firmware step 3). **Open:** putting them back, the 400 programs |
+| W8 | Help, with credits | part | H1 to H9 present; Credits and Privacy written; the rest a first draft |
+| W9 | MIDI log | demo | rows L1 to L5 |
+| W10 | Connection | part | in the header always; the kit's `MidiPorts` (remembered ports, by name); the causes when nothing answers; recovers by itself. **Gap:** not tried on made-up ports (silent, taken, unplugged) in the browser test |
+| W11 | "Untested" labels | demo | one table, `src/tried.ts`, shown in Help. **Gap:** no test holds README and checklist to it yet |
+| W12 | Offers only what the unit has | built | by the ping's version: 3.0.01/02 no panel ops, 3.0.03 panel, 3.0.04 DSP, 3.0.05 staging; an unknown build is named and nothing is offered |
+| W13 | The firmware's source | part | footer link to `firmware/` in the repo. **Open:** the source itself (mon.s, dspload.s, build script) in `firmware/` |
+| W14 | Report a bug | built | the kit's link, first in the footer, beside Copy in the log, in Help. Repo not public yet: issues to switch on when it is |
+
+## Getting the firmware on (B)
+
+| ID | Step | State | How it is, and what is missing |
+|---|---|---|---|
+| B1 | Is this for me? | demo | models and versions, how to read the version at switch-on, what is needed, time, what is kept |
+| B2 | Risks, plainly | demo | update mode never written, a part-way send writes nothing, tn oF wait, own risk |
+| B3 | Back up first | demo | optional: globals and current sound to files, on stock too (the owner asks) |
+| B4 | Get the image legally | demo | Novation's zip linked, Mac and Windows unzip steps, SHA-256 before and after, nothing uploaded, result offered as a file |
+| B5 | Install | demo | update mode steps, ports, Send with progress, time left and Stop; wake lock and leave warning (kit guards); the page sends nothing else while the unit may be in update mode |
+| B6 | Check it took | demo | what the display shows, then one ping: installed, not answering (with how to tell why), or another build |
+| B7 | Nothing happens | demo | nu oS, no percentage, PA ER, CS ER, file refused, no answer after |
+| B8 | First use | part | a link to Play, volume down. **Gap:** no first sound chosen for the owner |
+
+Rules R1 to R5 before our own round trip: R1 labels on every install, going-back and recovery step; R2 the boot loader is never
+written by an update (the page sends only an update file); R3 SHA-256 before and after, paced send; R4 nothing the stock OS
+can't undo (programs and globals untouched); R5 the demo unit runs every step. **Our own round trip through the page: open.**
+
+## Help (H)
+
+| ID | Section | State |
+|---|---|---|
+| H1 | Start | part (draft) |
+| H2 | Controls | part (draft) |
+| H3 | The device with our firmware | part (draft; Voices to add) |
+| H4 | Firmware | part (links to the tab, version shown) |
+| H5 | Limits | part (draft) |
+| H6 | Nothing happens? | part (W10 causes; B7 is on the Firmware tab) |
+| H7 | More | part (manual link to add) |
+| H8 | Credits | built |
+| H9 | Privacy | built |
+
+## MIDI log (L)
+
+| ID | Must | State | How |
+|---|---|---|---|
+| L1 | Both ways, time, hex, words | demo | `src/meaning.ts`: every monitor op, reply and refusal, dumps, CCs by the A-Station's names, NRPNs; echoes of the page's own messages marked; "unknown" otherwise |
+| L2 | Polling and bulk as counting lines | demo | the panel read is polling; firmware blocks and DSP staging are groups |
+| L3 | Size limit, clear, Copy | demo | the kit's `LogView`, 24 KB kept |
+| L4 | Taken at the port | built | the kit's `tap` under the session; the firmware goes through the same tapped port |
+| L5 | Blocks by size, no serials | built | firmware blocks keep their 13-byte header only; the report has no port names |
+
+## Kit gaps met
+
+| ID | Gap | What this page did |
+|---|---|---|
+| K1 | `Panel` has no 7-segment display, no slide switch of 4 positions, no CC printed under a knob, no free-form shapes | its own `src/views/Face.tsx` from `src/panel.json` |
+| K2 | `Monitor` is the 5-byte-address four-op monitor; the A-Station's has 4-byte addresses, n always, ops up to 0E | its own framing in `src/device.ts`, held to `mon_client.py`'s bytes |
+| K3 | No paced firmware send (kit L3) | `src/firmware/send.ts`, with the kit's worker-timer `sleep` |
+| K4 | No echo handling for ports that hand back what is sent | `src/echo.ts`; a candidate for `port.ts` |
