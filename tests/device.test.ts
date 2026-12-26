@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { MonError, OP, allNotesOff, buildOf, cc, dumpData, dumpRequest, keyEvent, knobReading, nrpn, parse, request } from "../src/device.js";
+import { MonError, OP, allNotesOff, buildOf, cc, dumpData, dumpRequest, gateRequest, keyEvent, knobReading, loadRequest, nrpn, parse, request, stagePiece, stockRequest } from "../src/device.js";
 import { describer } from "../src/meaning.js";
 
 const vec = JSON.parse(readFileSync(new URL("./vectors/monitor.json", import.meta.url), "utf8")) as {
@@ -39,6 +39,51 @@ describe("the monitor's framing, held to mon_client.py", () => {
     expect(buildOf([0x18, 0x03])?.panel).toBe(true);
     expect(buildOf([0x18, 0x02])?.panel).toBe(false);
     expect(buildOf([0x18, 0x06])).toBeNull();
+  });
+});
+
+describe("a DSP program's messages (3.0.05), held to mon_client.py", () => {
+  const bytes = (name: string) => vec.requests.find((r) => r.name === name)?.bytes;
+  it("builds 0D, 09, 0E and 0C as mon_client.request does", () => {
+    expect(toHex(stagePiece(0xb480, Array.from({ length: 128 }, (_, i) => (7 * i + 3) & 0xff)))).toBe(bytes("stage 128 bytes"));
+    expect(toHex(stagePiece(0xdd80, Array.from({ length: 128 }, (_, i) => i)))).toBe(bytes("stage the last piece"));
+    expect(toHex(stagePiece(0xb400, [1, 2, 0xff]))).toBe(bytes("stage 3 bytes"));
+    expect(toHex(loadRequest(0xb400, 4868, 0xbeef))).toBe(bytes("load 4868 nonce BEEF"));
+    expect(toHex(loadRequest(0xb400, 218, 1))).toBe(bytes("load 218 nonce 0001"));
+    expect(toHex(gateRequest(true))).toBe(bytes("gate open"));
+    expect(toHex(gateRequest(false))).toBe(bytes("gate close"));
+    expect(toHex(stockRequest())).toBe(bytes("stock dsp"));
+  });
+  it("never stages outside B400..DDFF, nor more than 128 bytes, nor loads from anywhere else", () => {
+    expect(() => stagePiece(0xb3ff, [0])).toThrow(MonError);
+    expect(() => stagePiece(0xdd81, new Array(128).fill(0))).toThrow(MonError);
+    expect(() => stagePiece(0xde00, [0])).toThrow(MonError);
+    expect(() => stagePiece(0xb400, new Array(129).fill(0))).toThrow(MonError);
+    expect(() => stagePiece(0xb400, [])).toThrow(MonError);
+    expect(() => loadRequest(0xb402, 100, 0)).toThrow(MonError);
+    expect(() => loadRequest(0xb400, 0x2a02, 0)).toThrow(MonError);
+    expect(() => loadRequest(0xb400, 101, 0)).toThrow(MonError);
+    expect(() => loadRequest(0xb400, 100, 0x10000)).toThrow(MonError);
+  });
+  it("reads the replies mon.s gives them", () => {
+    const H = "f000202901407f08";
+    expect(parse(hex(H + "4900f7"))).toEqual({ op: 9, loaded: 0 });
+    expect(parse(hex(H + "4cf7"))).toEqual({ op: 0x0c });
+    expect(parse(hex(H + "4d5af7"))).toEqual({ op: 0x0d, sum: 0x5a });
+    expect(parse(hex(H + "4ef7"))).toEqual({ op: 0x0e });
+    expect(parse(hex(H + "7f0907f7"))).toMatchObject({ op: "refused", of: 9, code: 7 });
+  });
+  it("logs the staging as one counting line with its progress, and the other ops in words", () => {
+    const d = describer();
+    const w = d("out", stagePiece(0xb480, new Array(128).fill(1)));
+    expect(w.group).toBe("DSP program blocks into the staging RAM");
+    expect(w.text).toBe("128 bytes at B480, 256 bytes staged so far");
+    expect(w.hidden).toBe(15);
+    expect(d("in", hex("f000202901407f084d00f7")).group).toBe("DSP program blocks into the staging RAM");
+    expect(d("out", loadRequest(0xb400, 4868, 0xbeef)).text).toMatch(/load the DSP program staged at B400, 4,868 bytes, nonce BEEF/);
+    expect(d("out", gateRequest(true)).text).toMatch(/open the gate/);
+    expect(d("out", stockRequest()).text).toMatch(/back to the stock DSP program/);
+    expect(d("in", hex("f000202901407f087f0907f7")).text).toBe("refused op 09: the DSP did not answer");
   });
 });
 

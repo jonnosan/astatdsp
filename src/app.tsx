@@ -10,7 +10,8 @@ import { knobById } from "./params.js";
 import { Face } from "./views/Face.js";
 import { FirmwareView } from "./views/Firmware.js";
 import { HelpView } from "./views/Help.js";
-import { LogTab, SoundsView, VoicesView } from "./views/Other.js";
+import { LogTab, SoundsView } from "./views/Other.js";
+import { VoicesView } from "./views/Voices.js";
 import { PlayView } from "./views/Play.js";
 import { StartView } from "./views/Start.js";
 
@@ -110,6 +111,7 @@ function DemoBox({ m }: { m: Model }) {
         <button class="btn small" id="demo-on-mode" onClick={() => u.switchOnHoldingMode()}>Switch on holding SELECT</button>
         <button class="btn small" id="demo-audition" onClick={() => u.pressAudition()}>Press AUDITION</button>
         <button class="btn small" id="demo-turn" disabled={!u.on || boot} onClick={() => u.turn("cutoff", (u.get("cc105") + 23) % 128)}>Turn the filter knob</button>
+        <label class="small"><input type="checkbox" id="demo-dsp-silent" checked={u.dspSilent} onChange={(e) => ((u.dspSilent = e.currentTarget.checked), m.tell())} /> the DSP won't answer the next load</label>
         <label class="small"><input type="checkbox" id="demo-lose" checked={u.loseBlock} onChange={(e) => ((u.loseBlock = e.currentTarget.checked), m.tell())} /> lose a block on the next update</label>
       </div>
       {u.heard[0] && <p class="dim small" id="demo-heard">Last at the unit: {u.heard.slice(0, 3).map((h) => h.what).join(" · ")}</p>}

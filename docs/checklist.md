@@ -20,14 +20,14 @@ row's unit test is open, and `src/tried.ts` labels the parts not yet tried on a 
 | W2 | Demo unit | demo | a model (`src/unit.ts`), not an emulator: OS 3.0.05, 3.0.04, 3.0.03 or stock; the display, lights, keys, knobs, dumps, the monitor's refusals, update mode with PA ER on a lost block; sound by WebAudio (`src/sound.ts`, three oscillators, 12/24 dB filter, two envelopes, LFOs, reverb). Its update file is marked and refused for a real unit. **Gaps:** keypad menus, the demo song, ring mod, sync, FM, effects other than reverb |
 | W3 | Getting the firmware on | demo | rows B1 to B8; the file made by `src/firmware/` |
 | W4 | Going back, and recovery | part | Novation's file sent unchanged, by the same steps; recovery starts from what the display shows. **Gap:** not gone through on the demo unit by the browser test (the unit test does it) |
-| W5 | Every feature of the firmware | part | panel, keys, knobs (as the unit's own knob or as CC), notes. **Open:** Sounds (current sound and 400 programs), Voices (DSP: 0D stage, 09 load, 0E gate, 0C back to stock), the demo song (04/05). Tabs are there with what they will hold |
+| W5 | Every feature of the firmware | part | panel, keys, knobs (as the unit's own knob or as CC), notes; Voices (DSP, demo): brass1 staged by op 0D in 128-byte pieces with each sum checked, op 09 with a fresh nonce, op 0E 1, and Back to the stock sound (op 0C), every refusal in words, the sound running tracked (unknown after a connection); the blob held byte for byte to `astation_dsp.py` (`tests/vectors/dsp.json`), the demo unit's ops to `ops5_test.py`'s states. **Open:** Sounds (current sound and 400 programs), a DSP program from a file, the demo song (04/05) |
 | W6 | The front panel, live | part | the display and lights by op 07 about 8 times a second, keys by op 06, knobs by op 08, a knob turned on the unit by its CC on the Tx channel. The LFO light is drawn and marked "can't read". **Gaps:** the switches can't be moved from the page (their events aren't traced): dimmed on a real unit with the reason; not on the Start, Firmware and Help tabs |
 | W7 | Your data as files | part | the globals and the current sound to files (Firmware step 3). **Open:** putting them back, the 400 programs |
 | W8 | Help, with credits | part | H1 to H9 present; Credits and Privacy written; the rest a first draft |
 | W9 | MIDI log | demo | rows L1 to L5 |
 | W10 | Connection | part | in the header always; the kit's `MidiPorts` (remembered ports, by name); the causes when nothing answers; recovers by itself. **Gap:** not tried on made-up ports (silent, taken, unplugged) in the browser test |
 | W11 | "Untested" labels | demo | one table, `src/tried.ts`, shown in Help. **Gap:** no test holds README and checklist to it yet |
-| W12 | Offers only what the unit has | built | by the ping's version: 3.0.01/02 no panel ops, 3.0.03 panel, 3.0.04 DSP, 3.0.05 staging; an unknown build is named and nothing is offered |
+| W12 | Offers only what the unit has | built | by the ping's version: 3.0.01/02 no panel ops, 3.0.03 panel, 3.0.04 DSP, 3.0.05 staging (the Voices tab offers loading only there and says why otherwise); an unknown build is named and nothing is offered |
 | W13 | The firmware's source | part | footer link to `firmware/` in the repo. **Open:** the source itself (mon.s, dspload.s, build script) in `firmware/` |
 | W14 | Report a bug | built | the kit's link, first in the footer, beside Copy in the log, in Help. Repo not public yet: issues to switch on when it is |
 
@@ -54,7 +54,7 @@ can't undo (programs and globals untouched); R5 the demo unit runs every step. *
 |---|---|---|
 | H1 | Start | part (draft) |
 | H2 | Controls | part (draft) |
-| H3 | The device with our firmware | part (draft; Voices to add) |
+| H3 | The device with our firmware | part (draft) |
 | H4 | Firmware | part (links to the tab, version shown) |
 | H5 | Limits | part (draft) |
 | H6 | Nothing happens? | part (W10 causes; B7 is on the Firmware tab) |

@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { KEY, OP, dumpRequest, keyEvent, knobReading, parse, request } from "../src/device.js";
+import { KEY, OP, dumpRequest, gateRequest, keyEvent, knobReading, loadRequest, parse, pieceSum, request, stagePiece, stockRequest } from "../src/device.js";
+import { BRASS1 } from "../src/dsp/brass1.js";
+import { EXP_ADDR, expTable, stageBlob } from "../src/dsp/blob.js";
 import { demoFile, isDemoFile, messagesOf } from "../src/fwbridge.js";
 import { KNOBS, SWITCHES, factoryName } from "../src/params.js";
 import { DemoUnit } from "../src/unit.js";
@@ -72,6 +74,99 @@ describe("the demo unit", () => {
   it("marks its own update file, which the page never sends to a real unit", () => {
     expect(isDemoFile(demoFile())).toBe(true);
     expect(messagesOf(demoFile()).length).toBe(145);
+  });
+});
+
+/** The bytes mon_client.raw_request builds, with no checks (for the unit's own refusals). */
+const raw = (op: number, addr: number, payload: number[], n = payload.length) =>
+  Uint8Array.from([0xf0, 0, 0x20, 0x29, 1, 0x40, 0x7f, 8, op, ...[0, 1, 2, 3].map((i) => (addr >> (7 * i)) & 0x7f), n & 0x7f, n >> 7, ...payload.flatMap((b) => [b >> 4, b & 15]), 0xf7]);
+
+describe("the demo unit's DSP ops, as ops5_test.py expects of 3.0.05", () => {
+  const tone = Array.from({ length: 0x50 }, (_, i) => (i * 0x30303) & 0xffffff);
+  const blobOf = (nonce: number, words = tone) => stageBlob(0, words, [["x", 0x1400, [0x123456]]], nonce);
+  const stage = (u: DemoUnit, blob: Uint8Array) => {
+    for (let i = 0; i < blob.length; i += 128) {
+      const piece = blob.subarray(i, i + 128);
+      expect(parse(ask(u, stagePiece(0xb400 + i, piece)) as Uint8Array)).toEqual({ op: 0x0d, sum: pieceSum(piece) });
+    }
+  };
+  const r = (u: DemoUnit, m: Uint8Array) => parse(ask(u, m) as Uint8Array);
+  it("refuses as the firmware does with the stock program running", () => {
+    const u = new DemoUnit();
+    expect(r(u, raw(0x0d, 0xb3ff, [0, 0]))).toMatchObject({ op: "refused", of: 0x0d, code: 3 });
+    expect(r(u, raw(0x0d, 0xddff, [0, 0]))).toMatchObject({ op: "refused", code: 3 });
+    expect(r(u, raw(0x0d, 0xb400, [], 0))).toMatchObject({ op: "refused", code: 2 });
+    expect(r(u, raw(0x0d, 0xb400, [], 129))).toMatchObject({ op: "refused", code: 2 });
+    expect(r(u, gateRequest(true))).toMatchObject({ op: "refused", of: 0x0e, code: 9 });
+    expect(r(u, gateRequest(false))).toMatchObject({ op: "refused", code: 9 });
+    expect(r(u, raw(0x0e, 2, []))).toMatchObject({ op: "refused", code: 3 });
+    expect(r(u, raw(0x0e, 1, [1]))).toMatchObject({ op: "refused", code: 2 });
+    expect(r(u, stockRequest())).toMatchObject({ op: "refused", of: 0x0c, code: 9 });
+  });
+  it("loads a staged blob, opens and closes the gate, and goes back to stock", () => {
+    const u = new DemoUnit();
+    const b = blobOf(0x5b03);
+    stage(u, b);
+    expect(Array.from(u.staging.subarray(0, b.length))).toEqual(Array.from(b));
+    expect(r(u, loadRequest(0xb400, b.length, 0x5b03))).toEqual({ op: 9, loaded: 0 });
+    expect(u.dsp).toBe("ours");
+    expect(u.staging[0]).toBe(0); // the magic cleared
+    expect(r(u, gateRequest(true))).toEqual({ op: 0x0e });
+    expect(u.dsp).toBe("open");
+    expect(r(u, stagePiece(0xb400, [0]))).toEqual({ op: 0x0d, sum: 0 }); // staging stays allowed
+    expect(r(u, gateRequest(true))).toMatchObject({ op: "refused", code: 9 }); // open twice
+    expect(r(u, gateRequest(false))).toEqual({ op: 0x0e });
+    expect(u.dsp).toBe("ours");
+    // open, a new load (it closes the gate first), open, back to stock while open, then a close is refused
+    expect(r(u, gateRequest(true))).toEqual({ op: 0x0e });
+    const b2 = blobOf(0x5b04);
+    stage(u, b2);
+    expect(r(u, loadRequest(0xb400, b2.length, 0x5b04))).toEqual({ op: 9, loaded: 0 });
+    expect(u.dsp).toBe("ours");
+    expect(r(u, gateRequest(true))).toEqual({ op: 0x0e });
+    expect(r(u, stockRequest())).toEqual({ op: 0x0c });
+    expect(u.dsp).toBe("stock");
+    expect(r(u, gateRequest(false))).toMatchObject({ op: "refused", code: 9 });
+    u.playing = true;
+    expect(r(u, gateRequest(true))).toMatchObject({ op: "refused", code: 5 });
+    expect(r(u, loadRequest(0xb400, b2.length, 0x5b04))).toMatchObject({ op: "refused", code: 5 });
+  });
+  it("refuses a blob as dl_load does: used (08), wrong nonce or CRC (06); and 07 when the DSP doesn't answer", () => {
+    const u = new DemoUnit();
+    const b = blobOf(7);
+    stage(u, b);
+    expect(r(u, loadRequest(0xb400, b.length, 8))).toMatchObject({ op: "refused", of: 9, code: 6 });
+    expect(u.dsp).toBe("stock"); // nothing changed
+    expect(r(u, loadRequest(0xb400, b.length, 7))).toEqual({ op: 9, loaded: 0 });
+    expect(r(u, loadRequest(0xb400, b.length, 7))).toMatchObject({ op: "refused", code: 8 });
+    const b9 = blobOf(9);
+    stage(u, b9);
+    expect(r(u, stagePiece(0xb400 + 20, [(b9[20] ?? 0) ^ 1]))).toMatchObject({ op: 0x0d });
+    expect(r(u, loadRequest(0xb400, b9.length, 9))).toMatchObject({ op: "refused", code: 6 }); // CRC wrong
+    stage(u, b9);
+    u.dspSilent = true;
+    expect(r(u, loadRequest(0xb400, b.length, 9))).toMatchObject({ op: "refused", code: 7 });
+    expect(u.dsp).toBe("dead");
+    expect(r(u, gateRequest(true))).toMatchObject({ op: "refused", code: 7 });
+    expect(r(u, stockRequest())).toEqual({ op: 0x0c });
+    expect(u.dsp).toBe("stock");
+  });
+  it("knows brass1 when it is loaded, and forgets all of it at a power cycle", () => {
+    const u = new DemoUnit();
+    const b = stageBlob(BRASS1.load, BRASS1.words, [["y", EXP_ADDR, expTable()]], 0xabcd);
+    stage(u, b);
+    expect(r(u, loadRequest(0xb400, b.length, 0xabcd))).toEqual({ op: 9, loaded: 0 });
+    expect(r(u, gateRequest(true))).toEqual({ op: 0x0e });
+    expect(u.dspProgram).toBe("brass1");
+    expect(u.patch.sw("oscWave0")).toBe(0);
+    u.switchOff();
+    u.switchOn();
+    expect(u.dsp).toBe("stock");
+    expect(u.staging.every((x) => x === 0)).toBe(true);
+  });
+  it("has no staging or gate on 3.0.04, and no DSP ops on 3.0.03", () => {
+    expect(parse(ask(new DemoUnit("3.0.04"), stagePiece(0xb400, [1])) as Uint8Array)).toMatchObject({ op: "refused", code: 1 });
+    expect(parse(ask(new DemoUnit("3.0.03"), stockRequest()) as Uint8Array)).toMatchObject({ op: "refused", code: 1 });
   });
 });
 

@@ -65,12 +65,12 @@ function monitor(dir: "in" | "out", m: Uint8Array): Meaning {
       }
       case OP.panel: return { text: "read the display and the lights", poll: true };
       case OP.knob: return { text: `turn knob ${slotName(p[0] ?? -1) ?? `slot ${p[0]}`} to ${p[1]}` };
-      case OP.load: return { text: `load the DSP program at ${hx(addr, 4)}, ${n} bytes` };
+      case OP.load: return { text: `load the DSP program staged at ${hx(addr, 4)}, ${n.toLocaleString("en")} bytes, nonce ${hx(((p[0] ?? 0) << 8) | (p[1] ?? 0), 4)}: reset the DSP and start it` };
       case OP.dspWrite: return { text: "write DSP memory (a developer op; this page never sends it)" };
       case OP.dspRead: return { text: "read DSP memory (a developer op; this page never sends it)" };
-      case OP.stockDsp: return { text: "back to the stock DSP program and the current sound" };
-      case OP.stage: return { text: `${n} bytes at ${hx(addr, 4)}`, group: GROUPS.stage, hidden: 15 };
-      case OP.gate: return { text: addr ? "let the panel and MIDI drive our DSP program" : "our DSP program alone again" };
+      case OP.stockDsp: return { text: "back to the stock DSP program and the current sound (closes the gate first if it is open)" };
+      case OP.stage: return { text: `${n} bytes at ${hx(addr, 4)}, ${(addr - 0xb400 + n).toLocaleString("en")} bytes staged so far`, group: GROUPS.stage, hidden: 15 };
+      case OP.gate: return { text: addr === 1 ? "open the gate: the panel, keys and MIDI play our DSP program" : addr === 0 ? "close the gate: our DSP program alone again" : `gate, address ${addr} (unknown)` };
       case OP.poke: return { text: `poke ${n} bytes at ${hx(addr, 6)} (this page never sends it)`, hidden: 15 };
       case OP.call: return { text: `call ${hx(addr, 6)} (this page never sends it)` };
       default: return { text: `monitor op ${hx(op)} (unknown)` };
@@ -91,7 +91,7 @@ function monitor(dir: "in" | "out", m: Uint8Array): Meaning {
     case 0x49: return { text: "the DSP program is loaded and running" };
     case 0x4c: return { text: "the stock DSP program is back" };
     case 0x4d: return { text: `staged, sum ${hx(b[0] ?? 0)}`, group: GROUPS.stage };
-    case 0x4e: return { text: "gate set" };
+    case 0x4e: return { text: "the gate is set" };
     case 0x7f: return { text: `refused op ${hx(b[0] ?? 0)}: ${REFUSALS[b[1] ?? 0] ?? `code ${b[1]} (unknown)`}` };
     default: return { text: `monitor reply ${hx(op)} (unknown)` };
   }

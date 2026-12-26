@@ -21,8 +21,10 @@ export const TRIALS = {
   install: { part: "Sending the firmware to the unit in update mode", state: "unit", how: "On our A-Station through this page from its public address, 26 Dec 2026: 3.0.04 to 3.0.05, and stock to 3.0.05, each 145 of 145 then tn oF. One send cut off at 136 when the network to the hub dropped: nothing was written, as the page says" },
   check: { part: "Checking that it took", state: "unit", how: "On our A-Station through this page from its public address, 26 Dec 2026: Installed, 18 05, both times. After going back, its first wording was wrong (fixed: it now asks Novation's own globals request; that fixed version is tried on the demo unit only)" },
   back: { part: "Going back to Novation's OS 2.1.02", state: "unit", how: "On our A-Station through this page from its public address, 26 Dec 2026: Novation's file unchanged, 98 messages, tn oF; it started 21, its globals answered 11 02, the page's questions went unanswered; then on to 3.0.05 again" },
+  dspLoad: { part: "Loading a DSP program (brass1) on OS 3.0.05", state: "untested", how: `${DEMO}; 3.0.05's ops 0D, 09 and 0E only in Ghidra's emulator of the firmware (ops5_test.py), brass1 only in a DSP56300 emulator: neither has run on a unit` },
+  dspBack: { part: "Back to the stock sound (op 0C) without switching off", state: "untested", how: `${DEMO}; op 0C only in Ghidra's emulator of the firmware` },
   recover: { part: "Recovery when it doesn't start", state: "untested", how: "Not tried. MODE at power-on reached update mode on our unit every time" },
 } satisfies Record<string, Trial> as Record<string, Trial>;
-export type TrialId = "connect" | "panel" | "keys" | "knobs" | "ccs" | "fromUnit" | "dumps" | "backup" | "make" | "install" | "check" | "back" | "recover";
+export type TrialId = "connect" | "panel" | "keys" | "knobs" | "ccs" | "fromUnit" | "dumps" | "backup" | "make" | "install" | "check" | "back" | "dspLoad" | "dspBack" | "recover";
 export const UNTESTED = "UNTESTED ON A UNIT";
 export const labelOf = (id: TrialId): string | null => (TRIALS[id]?.state === "unit" ? null : UNTESTED);

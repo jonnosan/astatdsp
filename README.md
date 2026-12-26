@@ -18,5 +18,7 @@ file, and back. Not made or endorsed by Novation or Focusrite.
 | `src/` | the page: `device.ts` (the messages), `meaning.ts` (the log's words), `params.ts` (every control), `unit.ts` (the demo unit), `sound.ts` (its voice), `model.ts`, `views/` |
 | `src/firmware/` | making OS 3.0.05 from Novation's `astat2102.syx` in the browser, and sending it paced |
 | `kit/` | jtx-panel-kit at a fixed commit (`kit/README.md`) |
-| `tools/` | `make_panel.py` (the panel's data), `take-kit.sh`, `single.mjs`, `make_vectors.py` |
+| `src/dsp/` | the staging blob (`blob.ts`, a port of jtx-studio's `astation_dsp.py`) and brass1's words (`brass1.ts`, made by `tools/make_brass1.py`) |
+| `dsp/` | `brass1.asm`, our DSP voice's source (MIT) |
+| `tools/` | `make_panel.py` (the panel's data), `take-kit.sh`, `single.mjs`, `make_vectors.py` (monitor bytes from `mon_client.py`), `make_dsp_vectors.py` (blobs from `astation_dsp.py`), `make_brass1.py` (assembles `dsp/brass1.asm` with dspasm) |
 | `firmware/` | our firmware's source and build (to come) |

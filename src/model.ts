@@ -17,9 +17,12 @@ import { tap, type Port } from "../kit/src/core/port.js";
 import type { Report } from "../kit/src/core/report.js";
 import { NoAnswer, Refused, Session, type Exchange } from "../kit/src/core/session.js";
 import {
-  DUMP, GLOBAL, OP, TIMEOUT_MS, allNotesOff, buildOf, cc, dumpData, dumpRequest, keyEvent, knobReading, noteOff, noteOn, nrpn, ping, replyTo,
+  DSP_TIMEOUT_MS, DUMP, GLOBAL, OP, STAGE_PIECE, STAGING, TIMEOUT_MS, allNotesOff, buildOf, cc, dumpData, dumpRequest, gateRequest, keyEvent, knobReading,
+  loadRequest, noteOff, noteOn, nrpn, pieceSum, ping, replyTo, stagePiece, stockRequest,
   type Build, type PanelRead, type Reply,
 } from "./device.js";
+import { BRASS1 } from "./dsp/brass1.js";
+import { EXP_ADDR, expTable, stageBlob } from "./dsp/blob.js";
 import { checkStock, demoFile, fileVersion, isDemoFile, makeFirmware, messagesOf, sendPaced, sha256 } from "./fwbridge.js";
 import { Echoes } from "./echo.js";
 import { describer } from "./meaning.js";
@@ -66,6 +69,42 @@ export interface FwFile {
   version: [number, number] | null;
 }
 
+/** Which sound the DSP runs, as far as the page knows: from what it did itself. After a (re)connection it can't know. */
+export type DspRunning = "unknown" | "stock" | "brass1" | "brass1-alone" | "none";
+export interface DspJob {
+  running: DspRunning;
+  /** "" or what runs: "load" | "stock" */
+  busy: "" | "load" | "stock";
+  /** words for the step under way */
+  step: string;
+  done: number;
+  total: number;
+  error: string;
+  /** after a failure once op 09 had gone out: the unit is safe, and how to get the stock sound back */
+  safe: boolean;
+  result: string;
+}
+/** The refusal codes of ops 09, 0C, 0D and 0E in a player's words (mon.s's header). */
+export function dspRefusal(op: number, code: number): string {
+  switch (code) {
+    case 2: return "it refused the message's length. That is a fault of this page: please report it";
+    case 3: return "it refused the address. That is a fault of this page: please report it";
+    case 5: return "the demo song is playing, or a menu is open: stop it and try again";
+    case 6: return op === OP.stockDsp ? "its copy of the stock DSP program failed its check, so it changed nothing" : "it refused the DSP program (the program's check failed): nothing changed";
+    case 7: return "the DSP did not answer. The stock sound stays cut off until \"Back to the stock sound\" or a power cycle";
+    case 8: return "that program was used by an earlier load already: load it again";
+    case 9: return op === OP.stockDsp ? "the stock sound runs already" : op === OP.gate ? "no DSP program of ours is waiting to be played" : "not now";
+    default: return `refusal code ${code}`;
+  }
+}
+const DSP_KEY = "astatdsp:dsp-job";
+export const DSP_SAFE = "The unit is safe: nothing is written to its flash. A power cycle, or \"Back to the stock sound\", brings the stock sound back.";
+class DspStop extends Error {
+  constructor(readonly op: number, readonly code: number | null, msg: string) {
+    super(msg);
+  }
+}
+
 export class Model {
   tab: Tab = "Start";
   mode: "none" | "demo" | "unit" = "none";
@@ -102,6 +141,9 @@ export class Model {
   notes = new Set<number>();
   message = "";
   fw: { step: FwStep; file: FwFile | null; busy: string; error: string; done: number; total: number; msLeft: number; result: string } = { step: "for-me", file: null, busy: "", error: "", done: 0, total: 0, msLeft: 0, result: "" };
+  dsp: DspJob = { running: "unknown", busy: "", step: "", done: 0, total: 0, error: "", safe: false, result: "" };
+  /** a DSP load broke off in this browser before (the tab closed during it): said once at the next connection */
+  dspBrokeOff = readBrokeOff();
   /** while the unit may be in update mode (steps 5 to 7): nothing goes out by itself, not even a ping */
   private quietEnd: (() => void) | null = null;
   private abortSend: AbortController | null = null;
@@ -220,6 +262,7 @@ export class Model {
         if (now.phase === "silent" && was !== "silent") this.silentSince = Date.now();
         if (now.phase === "ready") this.silentSince = null;
         if (now.phase === "ready" && was !== "ready" && this.build) void this.readSound();
+        if (now.phase === "ready" && was !== "ready" && !this.dsp.busy) this.dsp = { ...this.dsp, running: "unknown" }; // power cycled, or another unit
         if (now.phase !== "ready") this.panel = null;
         was = now.phase;
         this.tell();
@@ -518,6 +561,91 @@ export class Model {
     return got;
   }
 
+  // ---- a DSP program of ours (3.0.05: ops 0D, 09, 0E, 0C)
+
+  /** Why the Voices tab can't load or go back just now, or "". W12: only OS 3.0.05 has the staging op. */
+  get dspWhy(): string {
+    if (this.mode === "none") return "Connect a unit or start the demo unit first.";
+    if (!this.linked) return this.build === null && this.version ? "This build of the firmware isn't one the page knows, so it offers nothing here." : "The unit doesn't answer yet.";
+    if (!this.build?.staging) return `${this.build?.name ?? "This build"} can't take a DSP program from this page: that needs OS 3.0.05 (its staging op). Put 3.0.05 on it on the Firmware tab.`;
+    if (this.dsp.busy) return "";
+    return this.session?.busy.holds("controls") ?? "";
+  }
+  private dspSet(p: Partial<DspJob>) {
+    this.dsp = { ...this.dsp, ...p };
+    this.tell();
+  }
+  /** brass1 into the DSP: the blob staged by op 0D in pieces of 128 bytes (each reply's sum checked), op 09 with a fresh nonce,
+   *  then op 0E 1 so the stock code (the panel, keys and MIDI) plays it. A long job: the unit to itself, the screen awake, a
+   *  question before the tab closes. */
+  async loadBrass1() {
+    const s = this.session;
+    if (!s || this.dspWhy || this.dsp.busy) return;
+    const nonce = randomNonce();
+    const blob = stageBlob(BRASS1.load, BRASS1.words, [["y", EXP_ADDR, expTable()]], nonce);
+    if (STAGING.from + blob.length > STAGING.to) return this.dspSet({ error: "brass1 does not fit in the staging RAM (a fault of this page)." });
+    const pieces = Math.ceil(blob.length / STAGE_PIECE);
+    this.notesOff();
+    this.dspSet({ busy: "load", step: "Sending brass1 to the unit's memory…", done: 0, total: pieces, error: "", safe: false, result: "" });
+    let sent09 = false;
+    keepBrokeOff(true);
+    try {
+      await s.job("loading brass1 into the DSP: leave the tab open and the unit on", async (x) => {
+        for (let i = 0; i < pieces; i++) {
+          const at = i * STAGE_PIECE, piece = blob.subarray(at, at + STAGE_PIECE);
+          const r = await x(stagePiece(STAGING.from + at, piece), replyTo<Extract<Reply, { op: 0x0d }>>(OP.stage));
+          if (r.op === "refused") throw new DspStop(OP.stage, r.code, `The unit refused a piece of the program: ${dspRefusal(OP.stage, r.code)}.`);
+          if (r.sum !== pieceSum(piece)) throw new DspStop(OP.stage, null, `A piece came back wrong (piece ${i + 1}: the unit's sum ${r.sum}, the page's ${pieceSum(piece)}). Nothing was loaded: try again; if it happens again, check the cable.`);
+          this.dspSet({ done: i + 1 });
+        }
+        this.dspSet({ step: "Loading it into the DSP…" });
+        sent09 = true;
+        const l = await x(loadRequest(STAGING.from, blob.length, nonce), replyTo<Extract<Reply, { op: 9 }>>(OP.load), DSP_TIMEOUT_MS);
+        if (l.op === "refused") throw new DspStop(OP.load, l.code, `The unit did not load it: ${dspRefusal(OP.load, l.code)}.`);
+        this.dspSet({ running: "brass1-alone", step: "Letting the panel, keys and MIDI play it…" });
+        const g = await x(gateRequest(true), replyTo<Extract<Reply, { op: 0x0e }>>(OP.gate));
+        if (g.op === "refused") throw new DspStop(OP.gate, g.code, `brass1 is loaded, but the panel can't play it yet: ${dspRefusal(OP.gate, g.code)}.`);
+      });
+      this.dspSet({ busy: "", step: "", running: "brass1", result: "brass1 runs. Play it on the Play tab, from the unit's keys or over MIDI; \"Back to the stock sound\" ends it." });
+    } catch (e) {
+      const code = e instanceof DspStop ? e.code : null;
+      const op = e instanceof DspStop ? e.op : null;
+      let running = this.dsp.running;
+      if (op === OP.load && code === 7) running = "none";
+      else if (op === OP.load && code === 8) running = "unknown";
+      else if (op === OP.gate) running = code === 7 ? "none" : "brass1-alone";
+      else if (sent09 && !(e instanceof DspStop)) running = "unknown"; // no answer, or the page was stopped, after 09 went out
+      const words = e instanceof DspStop ? e.message : e instanceof NoAnswer ? (sent09 ? "The unit did not answer the load." : "The unit stopped answering while the program was sent. Nothing was loaded.") : e instanceof Refused ? `Not sent: ${e.why}` : `It broke off: ${e instanceof Error ? e.message : e}.`;
+      // a refusal of 09 for 02/03/05/06 comes before the unit changes anything
+      const unchanged = op === OP.load && code !== null && code !== 7 && code !== 8;
+      this.dspSet({ busy: "", step: "", running, error: words, safe: sent09 && !unchanged });
+    } finally {
+      keepBrokeOff(false);
+    }
+  }
+  /** Op 0C: the stock DSP program and the current sound back, without switching off (it closes a gate 0E opened first). */
+  async backToStock() {
+    const s = this.session;
+    if (!s || this.dspWhy || this.dsp.busy) return;
+    this.notesOff();
+    this.dspSet({ busy: "stock", step: "Going back to the stock sound…", done: 0, total: 0, error: "", safe: false, result: "" });
+    try {
+      const r = await s.job("going back to the stock sound", (x) => x(stockRequest(), replyTo<Extract<Reply, { op: 0x0c }>>(OP.stockDsp), DSP_TIMEOUT_MS));
+      if (r.op === "refused") {
+        if (r.code === 9) return this.dspSet({ busy: "", step: "", running: "stock", result: "The stock sound runs already: nothing to do." });
+        return this.dspSet({ busy: "", step: "", running: r.code === 7 ? "none" : this.dsp.running, error: `The unit did not go back: ${dspRefusal(OP.stockDsp, r.code)}.${r.code === 7 ? " Switch the unit off and on: it starts with the stock sound." : ""}` });
+      }
+      this.dspSet({ busy: "", step: "", running: "stock", result: "The stock sound is back, with the current program." });
+    } catch (e) {
+      this.dspSet({ busy: "", step: "", running: "unknown", error: e instanceof Refused ? `Not sent: ${e.why}` : "The unit did not answer. Switch it off and on: it starts with the stock sound." });
+    }
+  }
+  forgetBrokeOff() {
+    this.dspBrokeOff = false;
+    keepBrokeOff(false);
+    this.tell();
+  }
+
   // ---- leaving
 
   stop() {
@@ -585,6 +713,27 @@ export function versionWords(v: [number, number] | null) {
 export function noMidi(s: MidiSupport): string {
   if (s.ok) return "";
   return s.reason === "safari" ? "Safari has no Web MIDI. Use Chrome or Edge, or try the demo unit." : s.reason === "insecure" ? "Web MIDI needs the page over https." : "This browser has no Web MIDI. Use Chrome or Edge, or try the demo unit.";
+}
+function randomNonce() {
+  const b = new Uint16Array(1);
+  globalThis.crypto.getRandomValues(b);
+  return b[0] ?? 0;
+}
+/** A DSP load under way, kept in the browser so that a tab closed during it is mentioned at the next visit. */
+function keepBrokeOff(on: boolean) {
+  try {
+    if (on) localStorage.setItem(DSP_KEY, String(Date.now()));
+    else localStorage.removeItem(DSP_KEY);
+  } catch {
+    /* not kept: nothing said next time */
+  }
+}
+function readBrokeOff() {
+  try {
+    return !!globalThis.localStorage?.getItem(DSP_KEY);
+  } catch {
+    return false;
+  }
 }
 function readChannel() {
   try {

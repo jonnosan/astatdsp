@@ -1,8 +1,12 @@
 /** The demo unit: a model of an A-Station, not an emulator (the stock DSP program and OS are Novation's, and none of it is
  *  here). What it models, and only that:
  *
- *  - the monitor of our OS: ping answers 3.0.05 (`18 05`) or 3.0.03; ops 04 to 08 and, on 3.0.05, the staging op 0D. Ops it
- *    has no model for are refused as the unit would refuse them; poke and call are refused (never sent by the page anyway).
+ *  - the monitor of our OS: ping answers 3.0.05 (`18 05`) or 3.0.03; ops 04 to 08 and, on 3.0.05, a DSP program of ours: op
+ *    0D into the staging RAM (each reply its sum), op 09 checking the blob as `dl_load` does (src/dsp/blob.ts parseBlob: the
+ *    address, the length, the magic, the nonce, the CRC, P:0 covering the vectors, the tables in range) and clearing its magic,
+ *    op 0E opening and closing the gate, op 0C back to the stock program; their states and refusals are the ones
+ *    lab/astation/monitor/ops5_test.py expects of the firmware in Ghidra's emulator. Ops it has no model for are refused as
+ *    the unit would refuse them; poke and call are refused (never sent by the page anyway).
  *    Started as a stock unit (OS 2.1.02) it ignores every type 08 message, as the stock parser does;
  *  - the stock dump requests: type 40 gets the current sound (142 bytes), 43 the globals (270 bytes);
  *  - the panel: the display and its dots, the five mode lights and FUNCTION, MODE stepping through the modes as the unit does
@@ -18,6 +22,13 @@ import { DUMP, GLOBAL, HEAD, KEY, MON, OP, PANEL_BYTES, b7, nibbles, u7, unNibbl
 import { KNOBS, NO_SELECTION, PROGRAM_BYTES, SWITCHES, knobBySlot, mix12, mixFromLevels, switchById, switchKey, type KnobDef, type Selection } from "./params.js";
 import { charOf as charOfSeg, segmentsOf } from "./segments.js";
 import type { Patch, Synth } from "./sound.js";
+import { BRASS1 } from "./dsp/brass1.js";
+import { DspError, parseBlob, REFUSE, STAGE_END } from "./dsp/blob.js";
+
+/** What runs on the demo unit's DSP: "stock" its own program; "ours" a program of ours alone (the gate on: the stock code
+ *  doesn't drive it, so the keys and MIDI do nothing); "open" ours, driven by the stock code (op 0E 1); "dead" the DSP did not
+ *  answer a load (07): the gate stays on until op 0C or a power cycle. */
+export type DspState = "stock" | "ours" | "open" | "dead";
 
 export type Firmware = "3.0.05" | "3.0.04" | "3.0.03" | "stock";
 export const VERSION: Record<Firmware, [number, number]> = { "3.0.05": [0x18, 0x05], "3.0.04": [0x18, 0x04], "3.0.03": [0x18, 0x03], stock: [0x11, 0x02] };
@@ -27,6 +38,9 @@ const FIRMWARE_OF = new Map(Object.entries(VERSION).map(([k, v]) => [`${v[0]} ${
 export type Boot = null | "nu" | "send" | number | "done" | "pa" | "cs";
 export const MODES = ["PROGRAM", "MIDI RX CH", "MIDI TX CH", "UTILITY", "SAVE"] as const;
 const STAGING = { from: 0xb400, to: 0xde00 }; // 3.0.05: 0xB400 to 0xDDFF (.ops5 at 0xDE00)
+/** brass1 open on the DSP: three saws, the 24 dB filter, no noise or ring mod; everything else as the panel has it. */
+const BRASS1_SW: Record<string, number> = { oscWave0: 0, oscWave1: 0, oscWave2: 0, slope: 1 };
+const BRASS1_CC: Record<string, number> = { cc75: 0, cc76: 0 };
 
 /** The init sound, and the few patches of ours a program change chooses from by the program's last digit. */
 const INIT: Record<string, number> = {
@@ -72,6 +86,11 @@ export class DemoUnit extends Simulator implements Patch {
   boot: Boot = null;
   /** demo faults for the firmware steps: lose a block on the next update, so it ends in PA ER */
   loseBlock = false;
+  /** demo fault: the DSP does not answer the next load (op 09 refuses 07, and the gate stays on) */
+  dspSilent = false;
+  dsp: DspState = "stock";
+  /** the program op 09 last loaded, if it was brass1 */
+  dspProgram: "brass1" | "other" | null = null;
   private update: { blocks: number; next: number; version: [number, number]; written: boolean } | null = null;
   readonly staging = new Uint8Array(STAGING.to - STAGING.from);
   sound: Synth | null = null;
@@ -138,13 +157,39 @@ export class DemoUnit extends Simulator implements Patch {
     this.mode = 0;
     this.typed = null;
     this.playing = false;
+    this.dspReset();
     this.load(this.program);
+    this.tell();
+  }
+  /** At power-off the RAM is lost and the stock OS loads its own DSP program again. */
+  private dspReset() {
+    this.dsp = "stock";
+    this.dspProgram = null;
+    this.staging.fill(0);
+  }
+  /** What the sound plays from: the panel's values, with brass1's own voice when it runs. */
+  get patch(): Patch {
+    if (!(this.dsp === "open" && this.dspProgram === "brass1")) return this;
+    return { get: (k) => BRASS1_CC[k] ?? this.get(k), sw: (k) => BRASS1_SW[k] ?? this.sw(k) };
+  }
+  /** Whether the stock code drives a DSP program that makes sound: not while ours runs alone or the DSP is gone. */
+  get voiced() {
+    return this.dsp === "stock" || this.dsp === "open";
+  }
+  private setDsp(state: DspState, program?: "brass1" | "other" | null) {
+    this.dsp = state;
+    if (program !== undefined) this.dspProgram = program;
+    this.sound?.allOff(this);
+    this.notes.clear();
+    this.sound?.update(this.patch);
+    this.note(state === "stock" ? "the stock DSP program runs" : state === "open" ? `${this.dspProgram === "brass1" ? "brass1" : "a program of ours"} plays from the panel and MIDI` : state === "ours" ? "a program of ours runs alone (the keys and MIDI don't reach it)" : "the DSP does not answer");
     this.tell();
   }
 
   /** Power on with MODE held: the boot loader shows "nu oS" and waits for AUDITION. Nothing of the OS runs. */
   switchOnHoldingMode() {
     this.switchOff();
+    this.dspReset();
     this.on = true;
     this.faults.silent = false;
     this.boot = "nu";
@@ -216,7 +261,7 @@ export class DemoUnit extends Simulator implements Patch {
     this.switches = new Map([["octave0", 1], ["octave1", 1], ["octave2", 1], ["slope", 1]]);
     for (const [k, v] of Object.entries(FLAVOUR[program % 10] ?? {})) (k.startsWith("cc") || k.startsWith("n") ? this.values : this.switches).set(k, v);
     this.edited = false;
-    this.sound?.update(this);
+    this.sound?.update(this.patch);
   }
 
   // ---- the panel
@@ -296,7 +341,7 @@ export class DemoUnit extends Simulator implements Patch {
     this.values.set(k.key(this.selection), value);
     if (k.id === "mix12") [72, 73].forEach((c, i) => this.values.set(`cc${c}`, mix12(value)[i] ?? 0));
     this.edited = true;
-    this.sound?.update(this);
+    this.sound?.update(this.patch);
   }
   /** A switch moved by hand (the page can't move the unit's switches yet). */
   setSwitch(id: string, position: number) {
@@ -304,16 +349,16 @@ export class DemoUnit extends Simulator implements Patch {
     if (!d) return;
     this.switches.set(switchKey(d, this.selection), position);
     this.note(`${d.label} set to ${d.positions[position]}`);
-    this.sound?.update(this);
+    this.sound?.update(this.patch);
     this.tell();
   }
   private play(note: number, vel: number) {
     this.notes.add(note);
-    this.sound?.noteOn(note, vel, this);
+    if (this.voiced) this.sound?.noteOn(note, vel, this.patch);
   }
   private stopNote(note: number) {
     this.notes.delete(note);
-    this.sound?.noteOff(note, this);
+    this.sound?.noteOff(note, this.patch);
   }
   get sounding() {
     return this.sound?.sounding ?? this.notes.size;
@@ -342,7 +387,7 @@ export class DemoUnit extends Simulator implements Patch {
         if (d1 === 72 || d1 === 73) this.values.set("mix12", mixFromLevels(this.get("cc72"), this.get("cc73")));
         this.edited = true;
       }
-      this.sound?.update(this);
+      this.sound?.update(this.patch);
     } else if (kind === 0xc0) this.load(Math.floor(this.program / 100) * 100 + Math.min(99, d1));
     this.tell();
   }
@@ -364,7 +409,9 @@ export class DemoUnit extends Simulator implements Patch {
   private monitor(m: Uint8Array): Uint8Array | null {
     const op = m[8] ?? 0, addr = u7(m, 9, 4), n = u7(m, 13, 2);
     const nib = m.subarray(15, -1);
-    if (nib.length !== 2 * n && !(op === OP.peek && nib.length === 0)) return null; // cut short: the collector waits, then drops it
+    // the collector takes 2n nibbles, but for op 09 the nonce's 4 whatever n says, and none for an op that takes no payload
+    const want = op === OP.load ? (n ? 4 : 0) : op === OP.stage && n > 128 ? nib.length : op === OP.peek || op === OP.ping || op === OP.panel || op === OP.play || op === OP.stop || op === OP.stockDsp || op === OP.gate ? nib.length : 2 * n;
+    if (nib.length !== want) return null; // cut short: the collector waits, then drops it
     const payload = unNibble(nib, 0, nib.length / 2);
     const out = (...body: number[]) => Uint8Array.from([...HEAD, 0x7f, MON, ...body, 0xf7]);
     const no = (code: number) => out(0x7f, op, code);
@@ -408,9 +455,15 @@ export class DemoUnit extends Simulator implements Patch {
         return out(0x48);
       }
       case OP.load:
-        return this.playing ? no(5) : no(6); // the demo unit runs no DSP program of ours
-      case OP.stockDsp:
-        return n ? no(2) : this.playing ? no(5) : no(9);
+        return this.dspLoad(addr, n, ((payload[0] ?? 0) << 8) | (payload[1] ?? 0), no, out);
+      case OP.stockDsp: {
+        if (this.playing) return no(REFUSE.playing);
+        if (n) return no(REFUSE.length);
+        if (v305) this.unopen();
+        if (this.dsp === "stock") return no(REFUSE.notNow);
+        this.setDsp("stock", null);
+        return out(0x4c);
+      }
       case OP.stage: {
         if (!v305) return no(1); // allowed in any state: staging is free RAM
         if (n < 1 || n > 128) return no(2);
@@ -418,11 +471,56 @@ export class DemoUnit extends Simulator implements Patch {
         this.staging.set(payload, addr - STAGING.from);
         return out(0x4d, payload.reduce((a, x) => a + x, 0) & 0x7f);
       }
-      case OP.gate:
-        return !v305 ? no(1) : n ? no(2) : this.playing ? no(5) : no(9); // 1 only from our program, 0 only after 0E opened it
+      case OP.gate: {
+        if (!v305) return no(1);
+        if (n) return no(REFUSE.length);
+        if (this.playing) return no(REFUSE.playing);
+        if (addr > 1) return no(REFUSE.address);
+        if (addr === 0) {
+          if (this.dsp !== "open") return no(REFUSE.notNow); // close: only a gate 0E opened
+          this.setDsp("ours");
+          return out(0x4e);
+        }
+        if (this.dsp === "dead") return no(REFUSE.noAnswer); // the write of Y:0x2B = 3 is refused at once after a timeout
+        if (this.dsp !== "ours") return no(REFUSE.notNow); // open: only from our program with the gate on
+        this.setDsp("open");
+        return out(0x4e);
+      }
       default:
         return no(1);
     }
+  }
+  /** Ops 09 and 0C close a gate 0E opened before they run (3.0.05's x_load, x_stock). */
+  private unopen() {
+    if (this.dsp === "open") this.dsp = "ours";
+  }
+  /** Op 09, as mon.s op_dsp_load and dspload.s dl_load: 05 while the demo plays, 02 with no nonce, then every check of the blob
+   *  before anything changes (03, 02, 08, 06); then the magic cleared, the DSP reset and loaded, or 07 if it doesn't answer. */
+  private dspLoad(addr: number, n: number, nonce: number, no: (c: number) => Uint8Array, out: (...b: number[]) => Uint8Array) {
+    if (this.playing) return no(REFUSE.playing);
+    if (!n) return no(REFUSE.length);
+    if (this.firmware === "3.0.05") this.unopen();
+    const ram = new Uint8Array(Math.min(n, 0x4000));
+    for (let i = 0; i < ram.length; i++) {
+      const at = addr + i - STAGING.from;
+      ram[i] = at >= 0 && at < this.staging.length ? this.staging[at] ?? 0 : 0;
+    }
+    let program: number[];
+    try {
+      program = parseBlob(ram, nonce, addr, n).words;
+    } catch (e) {
+      return no(e instanceof DspError ? e.code : REFUSE.blob);
+    }
+    if (addr + n > STAGE_END) return no(REFUSE.address);
+    this.staging[addr - STAGING.from] = 0; // the magic cleared: the same blob is never loaded twice
+    const brass = program.length === BRASS1.words.length && program.every((w, i) => w === BRASS1.words[i]);
+    if (this.dspSilent) {
+      this.dspSilent = false;
+      this.setDsp("dead", brass ? "brass1" : "other");
+      return no(REFUSE.noAnswer);
+    }
+    this.setDsp("ours", brass ? "brass1" : "other");
+    return out(0x49, 0);
   }
   programBytes(): Uint8Array {
     const d = new Uint8Array(128);

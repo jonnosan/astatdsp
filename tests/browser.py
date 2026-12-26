@@ -151,6 +151,34 @@ def firmware_walk(v):
     v.shot("fw-installed")
 
 
+def voices_walk(v):
+    """W5 Voices on the demo unit (3.0.05 after the firmware walk): brass1 loaded, the Play tab still playing, a load the DSP
+    doesn't answer (07, the unit said to be safe), and back to the stock sound."""
+    v.tab("Voices (DSP)")
+    check("Voices: running unknown after the connection", v.wait_text("#dsp-running", "unknown", 3))
+    check("Voices: load labelled untested", v.wait_text("#brass1", "UNTESTED ON A UNIT", 2))
+    v.shot("voices")
+    v.click("#dsp-load")
+    ok = v.wait_text("#dsp-result", "brass1 runs", 15)
+    check("Voices: brass1 loaded" + ("" if ok else f": {v.p.locator('main').inner_text()[-300:]}"), ok)
+    check("Voices: brass1 named as running", v.wait_text("#dsp-running", "brass1, played by the panel", 2))
+    v.shot("voices-brass1")
+    v.tab("Play")
+    check("Play still works while brass1 runs", v.p.locator("#play-why").count() == 0)
+    v.tab("Voices (DSP)")
+    v.click("#demo-dsp-silent")
+    v.click("#dsp-load")
+    check("Voices: a load the DSP doesn't answer is explained", v.wait_text("#dsp-error", "DSP did not answer", 15))
+    check("Voices: the unit is said to be safe", v.wait_text("#dsp-safe", "nothing is written to its flash", 2))
+    v.shot("voices-07")
+    v.click("#dsp-stock")
+    check("Voices: back to the stock sound", v.wait_text("#dsp-result", "stock sound is back", 8))
+    check("Voices: stock named as running", v.wait_text("#dsp-running", "the stock sound", 2))
+    v.tab("MIDI log")
+    check("log has the staging as one line", v.wait_text("#midi-log", "DSP program blocks into the staging RAM", 2))
+    check("log has op 09 in words", v.wait_text("#midi-log", "load the DSP program staged at B400", 2))
+
+
 def play_walk(v, phone):
     v.tab("Play")
     check("panel display read", v.wait_text("#status", "3.0.05", 5))
@@ -198,6 +226,7 @@ with sync_playwright() as pw:
         v.shot("start")
         v.no_sideways()
         firmware_walk(v)
+        voices_walk(v)
         play_walk(v, w < 500)
         v.done()
     if not ONLY or ONLY == "single":

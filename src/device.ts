@@ -10,7 +10,10 @@
  *    incomplete one swallows the next message on its way to the unit.
  *
  *  On a public page the monitor's poke (02) and call (03) are never built: `request` refuses them, and so do 0A (DSP write) and
- *  0B (DSP read), which are developer tools. Ops 09 to 0E are named for the log only in this phase. */
+ *  0B (DSP read), which are developer tools. On 3.0.05 a DSP program of ours goes in without them: op 0D puts it into the
+ *  staging RAM (0xB400 up to, never at or past, 0xDE00) at most 128 bytes a message, op 09 loads it (address, n = its length,
+ *  payload = the nonce), op 0E opens or closes the gate, op 0C goes back to the stock program. Their builders below refuse
+ *  anything else. */
 
 export const HEAD = [0xf0, 0x00, 0x20, 0x29, 0x01, 0x40] as const;
 export const CH7F = 0x7f;
@@ -203,5 +206,30 @@ export const noteOn = (ch: number, note: number, vel: number) => Uint8Array.from
 export const noteOff = (ch: number, note: number) => Uint8Array.from([0x80 | chan(ch), d7(note), 0x40]);
 /** Notes off: CC 123, which the A-Station takes as all notes off. */
 export const allNotesOff = (ch: number) => cc(ch, 123, 0);
+
+// ---- a DSP program of ours (3.0.05: ops 0D, 09, 0E, 0C)
+
+export const STAGING = { from: 0xb400, to: 0xde00 } as const;
+export const STAGE_PIECE = 128;
+/** One piece of a staging blob into the staging RAM (op 0D): 1 to 128 bytes, inside 0xB400..0xDDFF. */
+export function stagePiece(addr: number, bytes: ArrayLike<number>): Uint8Array {
+  const n = bytes.length;
+  if (!(Number.isInteger(addr) && n >= 1 && n <= STAGE_PIECE && addr >= STAGING.from && addr + n <= STAGING.to)) throw new MonError(`staging: ${n} bytes at ${addr.toString(16)} is not inside B400..DDFF in pieces of 1 to 128`);
+  return request(OP.stage, addr, bytes);
+}
+/** The sum op 0D answers for a piece: its bytes' sum, 7 bits. */
+export const pieceSum = (bytes: ArrayLike<number>) => Array.from(bytes).reduce((a, x) => a + x, 0) & 0x7f;
+/** Op 09: load the blob staged at `addr`, `n` bytes long; the payload is the blob's nonce, two bytes high first. */
+export function loadRequest(addr: number, n: number, nonce: number): Uint8Array {
+  if (!(addr === STAGING.from && Number.isInteger(n) && n >= 12 && n % 2 === 0 && addr + n <= STAGING.to)) throw new MonError(`load: ${n} bytes at ${addr.toString(16)} is not a blob in the staging RAM`);
+  if (!(Number.isInteger(nonce) && nonce >= 0 && nonce <= 0xffff)) throw new MonError("load: the nonce is 16 bits");
+  return request(OP.load, addr, [nonce >> 8, nonce & 0xff], n);
+}
+/** Op 0E: address 1 opens the gate (the stock code drives our program), 0 closes it. */
+export const gateRequest = (open: boolean) => request(OP.gate, open ? 1 : 0);
+/** Op 0C: back to the stock DSP program and the current sound. */
+export const stockRequest = () => request(OP.stockDsp);
+/** Waits for ops 09 and 0C: they reset and load the DSP before they answer (each of their own waits is at most 0.5 s). */
+export const DSP_TIMEOUT_MS = 6000;
 
 export const TIMEOUT_MS = 1000; // a DIN cable: a panel reply is about 72 bytes, 23 ms at 31,250 baud; generous for interfaces

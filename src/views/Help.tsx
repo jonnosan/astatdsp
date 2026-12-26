@@ -14,7 +14,7 @@ export function HelpView({ m }: { m: Model }) {
       <p>Knobs: drag up or right, or the mouse wheel once clicked, or the arrow keys (Shift for fine steps). Keys: click and hold, or Tab to them and hold Space. The computer's keys Z to M and Q to U play notes on the Play tab.
         A dimmed control can't reach the unit just now; its tooltip says why. The unit's switches can't be moved from the page yet.</p>
       <h2>The A-Station with our firmware</h2>
-      <p>It plays and sounds exactly as with Novation's 2.1.02. What it adds: the page can read its display and lights, press its keys and turn its knobs, and (on the Voices tab, to come) load DSP programs of our own and go back to the stock one without switching off.</p>
+      <p>It plays and sounds exactly as with Novation's 2.1.02. What it adds: the page can read its display and lights, press its keys and turn its knobs, and, on the Voices tab with OS 3.0.05, put a DSP program of ours in place of the stock sound (brass1, eight voices, played by the unit's own panel, keys and MIDI) and go back to the stock sound without switching off. Nothing of that is written to the flash: a power cycle always brings the stock sound back.</p>
       <h2>Firmware</h2>
       <p>Putting it on, going back, recovery: <Go m={m} to="Firmware">the Firmware tab</Go>. Which build is on: the status at the top, or the display at switch-on (hold key 1: <b>30</b>, then <b>05</b>). This page: version {pageVersion()}.</p>
       <h2>Limits</h2>
