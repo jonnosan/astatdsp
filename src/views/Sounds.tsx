@@ -1,7 +1,7 @@
 /** W5 and W7, Sounds: the current sound in a player's groups, a program chosen or read, programs to files, and a file tried or
  *  stored into a user slot. On Novation's OS 2.1.02 and on ours alike (the stock dumps). Every part is labelled UNTESTED ON A
  *  UNIT until it was done on a real A-Station through this page (tried.ts). */
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { Model } from "../model.js";
 import { describe } from "../program.js";
 import { factoryName } from "../params.js";
@@ -16,23 +16,14 @@ export function SoundsView({ m }: { m: Model }) {
     <>
       <div class="card" id="sounds">
         <h2>Sounds</h2>
-        <p>The sound the unit plays now, its 400 stored programs, and your own files of them. These are the A-Station's own messages, so this tab works the same on
-          Novation's OS 2.1.02 and on ours. Files are the unit's own SysEx: other librarians read them too.</p>
+        <p>The sound the unit plays now, its 400 stored programs, and your own files of them. These are the A-Station's own messages, so this tab is meant to work the same on
+          Novation's OS 2.1.02 and on ours <Untested id="stockSounds" />. Files are the unit's own SysEx: other librarians read them too.</p>
         <table><tbody>
           <tr><td>Memory protect</td><td id="protect">{s.protect === null ? "not read yet" : s.protect ? <b>on: the unit stores nothing until it is turned off (UTILITY, then +)</b> : "off: the unit can store sounds"}{" "}
             <button class="btn small" id="read-globals" disabled={!!why || busy} onClick={() => void s.readGlobals()}>Read the settings</button></td></tr>
           <tr><td>MIDI channel</td><td>programs are chosen on channel <b id="rx-channel">{m.channel}</b>{s.globals ? " (the unit's receive channel, read from it)" : " (read the settings to be sure it is the unit's)"}</td></tr>
         </tbody></table>
         {why && <p class="note" id="sounds-why">{why}</p>}
-        {busy && (
-          <div id="sounds-progress">
-            <p>{s.busy}…</p>
-            {s.total > 1 && <><progress max={s.total} value={s.done} /><p class="dim">{s.done} of {s.total} programs. {s.result}</p>
-              <button class="btn" id="sounds-stop" onClick={() => s.cancel()}>Stop</button></>}
-          </div>
-        )}
-        {s.error && <p class="bad" role="alert" id="sounds-error">{s.error}</p>}
-        {s.result && !busy && !s.error && <p class="ok" id="sounds-result">{s.result}</p>}
       </div>
       <div class="grid">
         <Current m={m} />
@@ -41,12 +32,35 @@ export function SoundsView({ m }: { m: Model }) {
         <FromFile m={m} />
       </div>
       <Shown m={m} />
+      <JobBar m={m} />
     </>
+  );
+}
+
+/** What runs, how far, Stop, and how the last action ended: kept at the bottom of the window while the tab is scrolled, so it
+ *  is in sight whichever card started it. */
+function JobBar({ m }: { m: Model }) {
+  const s = m.sounds, busy = !!s.busy;
+  if (!busy && !s.error && !s.result) return null;
+  return (
+    <div class="jobbar" id="sounds-status">
+      {busy && (
+        <div id="sounds-progress">
+          <p>{s.busy}…</p>
+          {s.total > 1 && <><progress max={s.total} value={s.done} /><p class="dim">{s.done} of {s.total} programs. {s.result}</p>
+            <button class="btn" id="sounds-stop" onClick={() => s.cancel()}>Stop</button></>}
+        </div>
+      )}
+      {s.error && <p class="bad" role="alert" id="sounds-error">{s.error}</p>}
+      {s.result && !busy && !s.error && <p class="ok" role="status" id="sounds-result">{s.result}</p>}
+    </div>
   );
 }
 
 function Current({ m }: { m: Model }) {
   const s = m.sounds, off = !!s.why || !!s.busy;
+  const [slot, setSlot] = useState("300");
+  const slotN = num(slot);
   return (
     <div class="card" id="current">
       <h3>The current sound <Untested id="soundRead" /></h3>
@@ -55,6 +69,13 @@ function Current({ m }: { m: Model }) {
         <button class="btn main" id="read-current" disabled={off} onClick={() => void s.readCurrent()}>Read the current sound</button>
         <button class="btn" id="save-current" disabled={!s.shown} onClick={() => s.saveShown()}>Save what is shown to a file</button>
       </p>
+      {s.shown && (
+        <p class="row">
+          <label>Store what is shown as program <input id="store-shown-slot" type="number" min={300} max={499} value={slot} style="width:5.5em" onInput={(e) => setSlot(e.currentTarget.value)} /></label>
+          <button class="btn" id="store-shown" disabled={off} onClick={() => s.askShown(slotN)}>Store…</button>
+          <Untested id="store" />
+        </p>
+      )}
       <label class="small"><input type="checkbox" id="follow" checked={s.follow} onChange={(e) => ((s.follow = e.currentTarget.checked), m.tell())} /> read it again when a program is chosen on the unit <Untested id="follow" /></label>
       <p class="dim small">The unit says so with a program change on its MIDI OUT; the page then reads the sound again within a second. It does this with our firmware on; with Novation's, press Read (the page sends nothing by itself until our firmware has answered). Turning a knob on the unit shows on the Play tab, not here: press Read again.</p>
     </div>
@@ -95,7 +116,7 @@ function ToFiles({ m }: { m: Model }) {
       <h3>Save programs to a file <Untested id="programRead" /></h3>
       <p>The page asks for each program in turn and makes one file of them. One bank takes about {m.mode === "demo" ? "a second on the demo unit" : "10 seconds"}, all four {m.mode === "demo" ? "a few seconds" : "about 40"}. Nothing on the unit changes; Stop at any time.</p>
       <p class="row">
-        <select id="save-which" value={bank} onChange={(e) => setBank(e.currentTarget.value)}>
+        <select id="save-which" aria-label="Which programs to save" value={bank} onChange={(e) => setBank(e.currentTarget.value)}>
           {["1", "2", "3", "4"].map((b) => <option key={b} value={b}>bank {b} ({b}00–{b}99)</option>)}
           <option value="all">all 400 programs</option>
         </select>
@@ -156,8 +177,8 @@ function FromFile({ m }: { m: Model }) {
           </p>
           {f.banks.length > 0 && (
             <p class="row">
-              <span>Bank {f.banks.length === 1 ? f.banks[0] : <select id="bank-from">{f.banks.map((b) => <option key={b}>{b}</option>)}</select>} of the file into</span>
-              <select id="bank-to" value={to} onChange={(e) => setTo(Number(e.currentTarget.value))}><option value={3}>bank 3 (300–399)</option><option value={4}>bank 4 (400–499)</option></select>
+              <span>Bank {f.banks.length === 1 ? f.banks[0] : <select id="bank-from" aria-label="Bank of the file">{f.banks.map((b) => <option key={b}>{b}</option>)}</select>} of the file into</span>
+              <select id="bank-to" aria-label="Into the unit's bank" value={to} onChange={(e) => setTo(Number(e.currentTarget.value))}><option value={3}>bank 3 (300–399)</option><option value={4}>bank 4 (400–499)</option></select>
               <button class="btn" id="store-bank-ask" disabled={off} onClick={() => s.askBank(f.banks.length === 1 ? (f.banks[0] ?? 0) : Number((document.getElementById("bank-from") as HTMLSelectElement | null)?.value ?? f.banks[0]), to)}>Store the bank…</button>
             </p>
           )}
@@ -170,11 +191,32 @@ function FromFile({ m }: { m: Model }) {
 }
 
 function Confirm({ m }: { m: Model }) {
+  const a = m.sounds.ask;
+  // one dialog per question: a new question (another slot) takes the focus again
+  return a ? <Asking key={a.kind === "slot" ? `s${a.slot}` : `b${a.from}-${a.to}`} m={m} /> : null;
+}
+
+/** The question before a store: it takes the focus, Escape or Cancel closes it, and the focus goes back to the button that
+ *  asked (or the Store button, if that one has gone). */
+function Asking({ m }: { m: Model }) {
   const s = m.sounds, a = s.ask;
+  const box = useRef<HTMLDivElement>(null);
+  const back = useRef<Element | null>(null);
+  useEffect(() => {
+    back.current = document.activeElement;
+    box.current?.focus();
+    box.current?.scrollIntoView?.({ block: "nearest" });
+    return () => {
+      const b = back.current as HTMLElement | null;
+      const to = b && b.isConnected ? b : document.getElementById("store-ask") ?? document.getElementById("store-shown");
+      to?.focus();
+    };
+  }, []);
+  const keys = (e: KeyboardEvent) => e.key === "Escape" && (e.preventDefault(), s.dismiss());
   if (!a) return null;
   if (a.kind === "slot") {
     return (
-      <div class="card warnbox" id="store-confirm" role="dialog" aria-label={`Store into program ${a.slot}`}>
+      <div class="card warnbox" id="store-confirm" role="dialog" aria-modal="false" aria-label={`Store into program ${a.slot}`} tabIndex={-1} ref={box} onKeyDown={keys}>
         <p><b>Store into program {a.slot}?</b> This writes the unit's memory. The sound stored as program {a.slot} now is overwritten, and the unit keeps no names,
           so the page can't say which sound that is.</p>
         <p id="backup-first">First the page reads program {a.slot} and saves it to a file (a-station-{a.slot}-before-, then the date and time). That file is the only copy of what was there: keep it.</p>
@@ -184,7 +226,7 @@ function Confirm({ m }: { m: Model }) {
     );
   }
   return (
-    <div class="card warnbox" id="store-confirm" role="dialog" aria-label={`Store into bank ${a.to}`}>
+    <div class="card warnbox" id="store-confirm" role="dialog" aria-modal="false" aria-label={`Store into bank ${a.to}`} tabIndex={-1} ref={box} onKeyDown={keys}>
       <p><b>Store bank {a.from} of the file into bank {a.to} ({a.to}00 to {a.to}99)?</b> This writes the unit's memory: all 100 programs of bank {a.to} are overwritten.</p>
       <p>First the page reads all 100 and saves them to a file (a-station-bank-{a.to}-before-, then the date and time; the only copy of what was there: keep it), then stores each program and reads it back. About {m.mode === "demo" ? "two seconds on the demo unit" : "a minute"}; leave the tab open and the unit on. Stop leaves the programs already stored as the file's and the rest as they were.</p>
       <p class="row"><button class="btn main" id="store-go" onClick={() => void s.storeBank()}>Back up bank {a.to}, then store</button><button class="btn" id="store-cancel" onClick={() => s.dismiss()}>Cancel</button></p>

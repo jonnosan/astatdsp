@@ -35,6 +35,11 @@ export const REPO = "jonnosan/astatdsp";
 export const SOURCES = { firmware: `https://github.com/${REPO}/tree/main/firmware`, page: `https://github.com/${REPO}`, notes: "https://github.com/jonnosan/jtx-undocumented-midi-details" };
 export const TABS = ["Start", "Play", "Sounds", "Voices (DSP)", "Firmware", "MIDI log", "Help"] as const;
 export type Tab = (typeof TABS)[number];
+/** A tab's name in the address ("#voices-dsp"), so that Back goes to the tab before. */
+export const tabSlug = (t: Tab) => t.toLowerCase().replace(/[^a-z]+/g, "-").replace(/-$/, "");
+export const tabOfSlug = (slug: string): Tab | null => TABS.find((t) => tabSlug(t) === slug.replace(/^#/, "")) ?? null;
+/** The firmware steps while the unit may be in update mode: the page sends nothing by itself. */
+const QUIET_STEPS = new Set<string>(["mode", "send", "restart"]);
 const LOCK = "astatdsp-unit";
 const HOLD_MS = 400;
 const POLL_GAP_MS = 120;
@@ -99,6 +104,9 @@ export function dspRefusal(op: number, code: number): string {
   }
 }
 const DSP_KEY = "astatdsp:dsp-job";
+/** A firmware send under way: kept until the send ends while the page is still connected, so that a send cut off by a closed
+ *  or reloaded tab, or by another unit started, is said at the next visit. */
+const FW_KEY = "astatdsp:fw-send";
 /** Voices on a unit that doesn't answer the page: Novation's OS never does. */
 export const NEEDS_3005 = "Needs OS 3.0.05: see the Firmware tab. The unit doesn't answer this page's questions, as with Novation's OS.";
 export const DSP_SAFE = "The unit is safe: nothing is written to its flash. A power cycle, or \"Back to the stock sound\", brings the stock sound back.";
@@ -107,6 +115,21 @@ class DspStop extends Error {
     super(msg);
   }
 }
+
+/** What brass1 doesn't read (dsp/brass1.asm, "What it reads": three saws, LFO 1 as a triangle to pitch, the 24 dB low-pass;
+ *  not noise, FM, LFO 2, glide, nor the effects but the chorus and reverb): the control, in words, for the panel and the
+ *  Voices tab. */
+export const BRASS1_IGNORES: Record<string, string> = {
+  oscWave: "the waveform switch (brass1 always plays saws)",
+  pw: "pulse width",
+  pwmSource: "the pwm source",
+  lfoWave: "the LFO waveform (LFO 1 is a triangle)",
+  filterLfo2: "LFO 2's filter depth",
+  porta: "glide (porta)",
+  level: "the noise, ring and external level",
+  slope: "the filter slope (always 24 dB)",
+};
+export const BRASS1_LFO2 = "LFO 2 (lfo select at 2)";
 
 export class Model {
   tab: Tab = "Start";
@@ -147,8 +170,13 @@ export class Model {
   message = "";
   fw: { step: FwStep; file: FwFile | null; busy: string; error: string; done: number; total: number; msLeft: number; result: string; refused: { name: string; stock: boolean } | null } = { step: "for-me", file: null, busy: "", error: "", done: 0, total: 0, msLeft: 0, result: "", refused: null };
   dsp: DspJob = { running: "unknown", busy: "", step: "", done: 0, total: 0, error: "", safe: false, result: "" };
-  /** a DSP load broke off in this browser before (the tab closed during it): said once at the next connection */
-  dspBrokeOff = readBrokeOff();
+  /** a DSP load broke off in this browser (the tab closed or reloaded, or another unit started, during it): said until the
+   *  owner says Understood */
+  dspBrokeOff = readFlag(DSP_KEY);
+  /** a firmware send broke off in this browser, the same way */
+  fwBrokeOff = readFlag(FW_KEY);
+  /** a new session asked for while a job runs: the page asks first (in the page, not a browser dialog) */
+  switchAsk: { job: string; what: string; go: () => void } | null = null;
   /** while the unit may be in update mode (steps 5 to 7): nothing goes out by itself, not even a ping */
   private quietEnd: (() => void) | null = null;
   private abortSend: AbortController | null = null;
@@ -161,6 +189,8 @@ export class Model {
   constructor(o: { demoOnly?: boolean } = {}) {
     this.demoOnly = o.demoOnly ?? false;
     this.support = typeof navigator === "undefined" ? { ok: false, reason: "no-webmidi" } : midiSupport();
+    const t = typeof location === "undefined" ? null : tabOfSlug(location.hash);
+    if (t) this.tab = t;
   }
   subscribe(fn: () => void) {
     this.ears.add(fn);
@@ -169,7 +199,15 @@ export class Model {
   tell() {
     for (const e of [...this.ears]) e();
   }
-  go(tab: Tab) {
+  /** Another tab; `push`: a new entry in the browser's history, so that Back comes back here (not from Back itself). */
+  go(tab: Tab, push = true) {
+    if (push && tab !== this.tab && typeof history !== "undefined" && typeof location !== "undefined") {
+      try {
+        history.pushState(null, "", `#${tabSlug(tab)}`);
+      } catch {
+        /* not kept in the history: Back leaves the page, as before */
+      }
+    }
     this.tab = tab;
     this.tell();
   }
@@ -179,6 +217,12 @@ export class Model {
   }
   get linked() {
     return this.session?.status.phase === "ready" && !!this.build;
+  }
+  /** Why a panel control does nothing just now (brass1 running doesn't read it), or "". */
+  ignored(id: string): string {
+    if (this.dsp.running !== "brass1" && this.dsp.running !== "brass1-alone") return "";
+    const what = BRASS1_IGNORES[id] ?? ((id === "lfoSpeed" || id === "lfoDelay") && this.selection.lfo === 1 ? BRASS1_LFO2 : "");
+    return what ? `brass1 runs, and doesn't read ${what}` : "";
   }
   get selection(): Selection {
     return { osc: this.sw("oscSelect"), lfo: this.sw("lfoSelect"), pwm: this.sw("pwmSource"), src: this.sw("source") };
@@ -198,8 +242,30 @@ export class Model {
 
   // ---- connecting
 
-  /** The demo unit, with sound; `firmware`: what it starts with (stock, for the firmware steps). */
-  startDemo(firmware: Firmware = "3.0.05") {
+  /** What a new session would cut off now, in words, or "": a long job, a DSP job, or a firmware send. */
+  get jobNow(): string {
+    const s = this.session;
+    if (!s) return "";
+    return s.busy.holds("job") ?? (this.dsp.busy ? "a DSP job" : this.fw.busy === "sending" ? "sending the firmware" : "");
+  }
+  /** Ask first, in the page, when a new session would cut off a job; `go` runs once the owner says so. True if it asked. */
+  private askFirst(what: string, go: () => void): boolean {
+    const job = this.jobNow;
+    if (!job) return false;
+    this.switchAsk = { job, what, go: () => ((this.switchAsk = null), go()) };
+    this.tell();
+    return true;
+  }
+  cancelSwitch() {
+    this.switchAsk = null;
+    this.tell();
+  }
+  /** The demo unit, with sound; `firmware`: what it starts with (stock, for the firmware steps). While a job runs it asks
+   *  first (`force`: the owner said go on). Started from outside the Firmware tab, a fresh demo unit is not in update mode,
+   *  so the firmware steps go back to the start rather than keep the page quiet. */
+  startDemo(firmware: Firmware = "3.0.05", o: { force?: boolean; then?: () => void } = {}) {
+    if (!o.force && this.askFirst("Starting the demo unit", () => this.startDemo(firmware, { ...o, force: true }))) return false;
+    if (this.tab !== "Firmware" && QUIET_STEPS.has(this.fw.step)) this.fw = { ...this.fw, step: "for-me", error: "" };
     this.stop();
     const u = new DemoUnit(firmware);
     try {
@@ -214,19 +280,25 @@ export class Model {
     this.link(u);
     this.session?.recheck();
     this.tell();
+    o.then?.();
+    return true;
   }
-  /** Only on the owner's click: the browser may ask for MIDI permission. */
-  async connect(): Promise<void> {
+  /** Only on the owner's click: the browser may ask for MIDI permission. While a job runs it asks first (`force`: the owner
+   *  said go on). Whether a session was started. */
+  async connect(o: { force?: boolean; then?: () => void } = {}): Promise<boolean> {
+    if (!o.force && this.askFirst("Connecting your unit", () => void this.connect({ ...o, force: true }))) return false;
     if (!this.support.ok) {
       this.message = noMidi(this.support);
-      return this.tell();
+      this.tell();
+      return false;
     }
     let access;
     try {
       access = await requestMidi();
     } catch {
       this.message = "The browser did not allow MIDI. Allow it for this page (the icon by the address) and try again.";
-      return this.tell();
+      this.tell();
+      return false;
     }
     this.stop();
     const ports = new MidiPorts(access);
@@ -244,6 +316,8 @@ export class Model {
     if (ports.link === "open") s?.recheck();
     else s?.unplugged();
     this.tell();
+    o.then?.();
+    return true;
   }
 
   private link(port: Port) {
@@ -280,7 +354,7 @@ export class Model {
       }),
     );
     this.quietEnd = null;
-    if (this.fw.step === "mode" || this.fw.step === "send" || this.fw.step === "restart") this.quiet(true); // before the poller's first read
+    if (QUIET_STEPS.has(this.fw.step)) this.quiet(true); // before the poller's first read
     this.poller = new Poller(s, [{ every: 1, job: (x) => this.readPanel(x) }], {
       gapMs: POLL_GAP_MS, retryMs: 1000,
       paused: () => (typeof document !== "undefined" && document.hidden) || (!!this.ports && this.ports.link !== "open"),
@@ -389,10 +463,18 @@ export class Model {
   /** Why the page's controls can't reach the unit just now, or "". */
   get cantSend(): string {
     if (this.mode === "none") return "Connect a unit or start the demo unit first.";
-    if (!this.linked) return this.build === null && this.version ? "This build of the firmware isn't one the page knows." : "The unit doesn't answer yet.";
+    if (!this.linked) {
+      if (this.build === null && this.version) return "This build of the firmware isn't one the page knows.";
+      if (this.isQuiet) return "The page sends nothing while the unit may be in update mode (Firmware, steps 5 to 7).";
+      if (this.session?.status.phase === "checking") return "Asking the unit…";
+      return "The unit doesn't answer the page, so nothing is sent: notes, knobs and keys need OS 3.0.05 on it (Novation's OS never answers; see the Firmware tab). With 3.0.05 on it, check both cables and the ports.";
+    }
     return this.session?.busy.holds("controls") ?? "";
   }
+  /** A knob from the page: the value moves only if it can go to the unit; otherwise the page says why, and nothing moves. */
   turn(k: KnobDef, value: number) {
+    const why = this.cantSend;
+    if (why) return void (this.message !== why && this.say(why));
     const v = Math.max(0, Math.min(127, Math.round(value)));
     const key = k.key(this.selection);
     this.setValue(key, v, "page");
@@ -401,7 +483,7 @@ export class Model {
     this.touch(k, "page");
     this.tell();
     const s = this.session;
-    if (!s || this.cantSend) return;
+    if (!s) return;
     if (this.knobsBy === "knob" && this.build?.panel) {
       s.run((x) => x(knobReading(k.slot, v), replyTo(OP.knob)), { key: `knob${k.slot}`, control: true }).catch(this.oops);
     } else {
@@ -470,8 +552,12 @@ export class Model {
   }
   fwGo(step: FwStep) {
     this.fw = { ...this.fw, step, error: "" };
-    this.quiet(step === "mode" || step === "send" || step === "restart");
+    this.quiet(QUIET_STEPS.has(step));
     this.tell();
+  }
+  /** The owner says the unit is not in update mode: the firmware steps back to the start, and the page reads the unit again. */
+  notInUpdateMode() {
+    this.fwGo("for-me");
   }
   /** Steps 5 to 7: the unit may be in its boot loader, which must hear nothing but the file. Polling and pings wait until the
    *  owner says the unit is back (step 8's check). */
@@ -526,6 +612,7 @@ export class Model {
     const end = s.busy.begin("sending the firmware: leave the tab open and the unit on", { job: true });
     const stop = new AbortController();
     this.abortSend = stop;
+    keepFlag(FW_KEY, true);
     this.fw = { ...this.fw, busy: "sending", error: "", done: 0, total: f.messages, msLeft: f.messages * this.gapMs, result: "" };
     this.tell();
     try {
@@ -541,6 +628,9 @@ export class Model {
     } finally {
       this.abortSend = null;
       end();
+      // cut off by the page itself going (tab closed or reloaded, another unit started): the record stays, and is said
+      if (this.session === s) keepFlag(FW_KEY, false);
+      else this.fwBrokeOff = true;
       this.tell();
     }
   }
@@ -587,6 +677,8 @@ export class Model {
   async backup(what: "sound" | "globals"): Promise<Uint8Array | null> {
     const s = this.session;
     if (!s || s.status.phase === "unplugged" || s.status.phase === "closed") return (this.fwFail("Connect first, with the unit running normally."), null);
+    const held = s.busy.holds("controls") ?? (this.sounds.busy || null);
+    if (held) return (this.fwFail(`Not now: ${held}. Wait until it has ended, then read the settings.`), null);
     const type = what === "sound" ? DUMP.askSound : DUMP.askGlobals, back = what === "sound" ? DUMP.sound : DUMP.globals;
     const v = this.version ?? VERSION.stock;
     const got = await new Promise<Uint8Array | null>((ok) => {
@@ -625,7 +717,7 @@ export class Model {
     this.notesOff();
     this.dspSet({ busy: "load", step: "Sending brass1 to the unit's memory…", done: 0, total: pieces, error: "", safe: false, result: "" });
     let sent09 = false;
-    keepBrokeOff(true);
+    keepFlag(DSP_KEY, true);
     try {
       await s.job("loading brass1 into the DSP: leave the tab open and the unit on", async (x) => {
         for (let i = 0; i < pieces; i++) {
@@ -645,6 +737,7 @@ export class Model {
       });
       this.dspSet({ busy: "", step: "", running: "brass1", result: "brass1 runs. Play it on the Play tab, from the unit's keys or over MIDI; \"Back to the stock sound\" ends it." });
     } catch (e) {
+      if (this.session !== s) return; // cut off by another session or the tab going: that session's state is not this one's
       const code = e instanceof DspStop ? e.code : null;
       const op = e instanceof DspStop ? e.op : null;
       let running = this.dsp.running;
@@ -661,7 +754,9 @@ export class Model {
       const unchanged = op === OP.load && code !== null && code !== 7 && code !== 8 && !closedIt;
       this.dspSet({ busy: "", step: "", running, error: words, safe: sent09 && !unchanged });
     } finally {
-      keepBrokeOff(false);
+      // cut off by the page itself going (tab closed or reloaded, another unit started): the record stays, and is said
+      if (this.session === s) keepFlag(DSP_KEY, false);
+      else (this.dspBrokeOff = true), this.tell();
     }
   }
   /** Op 0C: the stock DSP program and the current sound back, without switching off (it closes a gate 0E opened first). */
@@ -680,13 +775,14 @@ export class Model {
       }
       this.dspSet({ busy: "", step: "", running: "stock", result: "The stock sound is back, with the current program." });
     } catch (e) {
+      if (this.session !== s) return;
       // a Refused job never sent 0C: the state is as it was
       this.dspSet({ busy: "", step: "", running: e instanceof Refused ? this.dsp.running : "unknown", error: e instanceof Refused ? `Not sent: ${e.why}` : "The unit did not answer. Switch it off and on: it starts with the stock sound." });
     }
   }
-  forgetBrokeOff() {
-    this.dspBrokeOff = false;
-    keepBrokeOff(false);
+  forgetBrokeOff(what: "dsp" | "fw" = "dsp") {
+    if (what === "dsp") (this.dspBrokeOff = false), keepFlag(DSP_KEY, false);
+    else (this.fwBrokeOff = false), keepFlag(FW_KEY, false);
     this.tell();
   }
 
@@ -709,6 +805,16 @@ export class Model {
     this.version = this.build = this.panel = null;
     this.silentSince = null;
     this.notes.clear();
+    // what the page knew of the last unit's sound and DSP is not the next one's
+    this.values.clear();
+    this.origin.clear();
+    this.switches.clear();
+    this.setAt.clear();
+    this.nrpnIn = null;
+    this.touched = null;
+    this.txChannel = null;
+    this.dsp = { running: "unknown", busy: "", step: "", done: 0, total: 0, error: "", safe: false, result: "" };
+    this.switchAsk = null;
     this.tell();
   }
   async disconnect() {
@@ -764,18 +870,18 @@ function randomNonce() {
   globalThis.crypto.getRandomValues(b);
   return b[0] ?? 0;
 }
-/** A DSP load under way, kept in the browser so that a tab closed during it is mentioned at the next visit. */
-function keepBrokeOff(on: boolean) {
+/** A job under way (a DSP load, a firmware send), kept in the browser so that one cut off is mentioned at the next visit. */
+function keepFlag(key: string, on: boolean) {
   try {
-    if (on) localStorage.setItem(DSP_KEY, String(Date.now()));
-    else localStorage.removeItem(DSP_KEY);
+    if (on) localStorage.setItem(key, String(Date.now()));
+    else localStorage.removeItem(key);
   } catch {
     /* not kept: nothing said next time */
   }
 }
-function readBrokeOff() {
+function readFlag(key: string) {
   try {
-    return !!globalThis.localStorage?.getItem(DSP_KEY);
+    return !!globalThis.localStorage?.getItem(key);
   } catch {
     return false;
   }

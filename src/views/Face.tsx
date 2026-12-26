@@ -4,9 +4,13 @@
  *
  *  - The display and the lights are what op 07 last read; until then they are drawn dark and say "not read".
  *  - The LFO light and the phones socket are drawn and marked: the page can't read the one and has nothing to do with the other.
- *  - Knobs turn by drag (up or right), mouse wheel once focused, arrow keys; Shift for fine steps. Switches by click or arrows.
- *  - On a real unit the switches are dimmed: their events aren't traced yet, so the page can't move them. */
-import { useRef } from "preact/hooks";
+ *  - Knobs turn by drag (up or right; on a touch screen up only, so a sideways swipe scrolls the panel), the mouse wheel over
+ *    them, arrow keys; Shift for fine steps. Switches by click or arrows. A knob not read yet is drawn without its pointer.
+ *  - On a real unit the switches are dimmed: their events aren't traced yet, so the page can't move them. A control the DSP
+ *    program running doesn't read (brass1) is dimmed, with the reason.
+ *  - Below WIDE_PX the panel is drawn in two rows (oscillators and to the left, then mixer, filter and envelopes), so that it
+ *    is legible at 1280 px; wider, in one row. */
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { Model } from "../model.js";
 import panelJson from "../panel.json";
 import { KNOBS, SWITCHES, knobById, switchById, type KnobDef } from "../params.js";
@@ -26,22 +30,59 @@ interface P {
 }
 export const panel = panelJson as unknown as P;
 const BLUE = "#3d7bd9";
+/** The printed blue, darker than the knobs' rings so the words read on the grey (4.8:1). */
+const INK = "#1d4fa3";
 const enter = (e: KeyboardEvent) => e.key === "Enter" || e.key === " ";
+/** Where the two rows part: between the oscillators and the mixer, where no control crosses. */
+export const SPLIT = 2525;
+const ROW_GAP = 16;
+/** From this width, one row: the print is then at least as big as two rows' at 1280 px. */
+export const WIDE_PX = 2240;
+
+function useWide() {
+  const q = typeof matchMedia === "function" ? matchMedia(`(min-width: ${WIDE_PX}px)`) : null;
+  const [wide, setWide] = useState(!!q?.matches);
+  useEffect(() => {
+    if (!q) return;
+    const on = () => setWide(q.matches);
+    q.addEventListener("change", on);
+    return () => q.removeEventListener("change", on);
+  }, []);
+  return wide;
+}
 
 export function Face({ m }: { m: Model }) {
   const p = m.panel;
   const read = !!p;
+  const two = !useWide();
   const [x, y, w, h] = panel.view;
   const lit = (bit: number) => !!p && !((p.pbdr >> bit) & 1);
+  // two rows: what lies right of SPLIT is moved down a row and left by SPLIT
+  const at = (px: number) => (two && px >= SPLIT ? `translate(${-SPLIT} ${h + ROW_GAP})` : undefined);
+  const vb = two ? `${x} ${y} ${SPLIT} ${2 * h + ROW_GAP}` : `${x} ${y} ${w} ${h}`;
+  const print = (row: 0 | 1) => (
+    <>
+      {panel.shapes.map((s, i) => <rect key={i} x={s.x} y={s.y} width={s.w} height={s.h} fill={s.fill} />)}
+      {panel.texts.filter((t) => !two || (row === 1) === t.x >= SPLIT).map((t, i) => (
+        <text key={i} x={t.x} y={t.y} font-size={t.size} fill={t.fill === BLUE ? INK : t.fill} font-weight={t.weight} text-anchor={t.anchor} letter-spacing={t.spacing} opacity={t.opacity} class="print">{t.text}</text>
+      ))}
+    </>
+  );
   return (
     <>
     <p class="dim small facehint" id="face-hint">Swipe the panel sideways to see all of it.</p>
-    <div class="facewrap">
-      <svg class={`face ${m.linked ? "" : "unlinked"}`} viewBox={`${x} ${y} ${w} ${h}`} role="group" aria-label="A-Station front panel">
-        {panel.shapes.map((s, i) => <rect key={i} x={s.x} y={s.y} width={s.w} height={s.h} fill={s.fill} />)}
-        {panel.texts.map((t, i) => (
-          <text key={i} x={t.x} y={t.y} font-size={t.size} fill={t.fill} font-weight={t.weight} text-anchor={t.anchor} letter-spacing={t.spacing} opacity={t.opacity} class="print">{t.text}</text>
-        ))}
+    <div class={`facewrap ${two ? "two" : "one"}`}>
+      <svg class={`face ${two ? "two" : "one"} ${m.linked ? "" : "unlinked"}`} viewBox={vb} role="group" aria-label="A-Station front panel">
+        <defs>
+          <clipPath id="row-a"><rect x={0} y={0} width={SPLIT} height={h} /></clipPath>
+          <clipPath id="row-b"><rect x={SPLIT} y={0} width={w - SPLIT} height={h} /></clipPath>
+        </defs>
+        {two ? (
+          <g aria-hidden="true">
+            <g clip-path="url(#row-a)">{print(0)}</g>
+            <g transform={at(SPLIT)}><g clip-path="url(#row-b)">{print(1)}</g></g>
+          </g>
+        ) : <g aria-hidden="true">{print(0)}</g>}
         <g role="img" aria-label="phones socket (nothing the page does)">
           <circle cx={panel.phones.x} cy={panel.phones.y} r={30} fill="#111" stroke="#888" stroke-width={4} />
           <text x={panel.phones.x} y={panel.phones.y + 75} class="print wl" text-anchor="middle">phones</text>
@@ -58,12 +99,12 @@ export function Face({ m }: { m: Model }) {
             <circle cx={l.x} cy={l.y} r={9} fill={lit(l.bit) ? "#ff2a2a" : "#4a1515"} class={lit(l.bit) ? "glow" : ""} />
           </g>
         ))}
-        {panel.keys.map((k) => <KeyView key={k.code + k.label} k={k} m={m} />)}
+        {panel.keys.map((k) => <g key={k.code + k.label} transform={at(k.x)}><KeyView k={k} m={m} /></g>)}
         {panel.knobs.map((k) => {
           const d = knobById.get(k.id);
-          return d ? <KnobView key={k.id} k={k} d={d} m={m} /> : null;
+          return d ? <g key={k.id} transform={at(k.x)}><KnobView k={k} d={d} m={m} /></g> : null;
         })}
-        {panel.switches.map((s) => <SwitchView key={s.id} s={s} m={m} />)}
+        {panel.switches.map((s) => <g key={s.id} transform={at(s.x)}><SwitchView s={s} m={m} /></g>)}
       </svg>
     </div>
     </>
@@ -106,6 +147,24 @@ function Display({ m }: { m: Model }) {
 
 // ---- keys, knobs, switches
 
+/** The focus ring: dark outside, amber inside, so it shows on the dark and the light part of the panel alike. */
+function Ring({ x, y, r }: { x: number; y: number; r: number }) {
+  return (
+    <g class="ring" aria-hidden="true">
+      <circle cx={x} cy={y} r={r} fill="none" stroke="#111" stroke-width={12} />
+      <circle cx={x} cy={y} r={r} fill="none" stroke="#ffbf3c" stroke-width={6} />
+    </g>
+  );
+}
+function RingBox({ x, y, w, h }: { x: number; y: number; w: number; h: number }) {
+  return (
+    <g class="ring" aria-hidden="true">
+      <rect x={x} y={y} width={w} height={h} rx={12} fill="none" stroke="#111" stroke-width={12} />
+      <rect x={x} y={y} width={w} height={h} rx={12} fill="none" stroke="#ffbf3c" stroke-width={6} />
+    </g>
+  );
+}
+
 function KeyView({ k, m }: { k: P["keys"][number]; m: Model }) {
   const down = useRef(false);
   const held = m.keys?.state().down.has(k.code) ?? false;
@@ -122,6 +181,7 @@ function KeyView({ k, m }: { k: P["keys"][number]; m: Model }) {
       onPointerUp={() => set(false)} onPointerCancel={() => set(false)} onBlur={() => set(false)}
       onKeyDown={(e) => enter(e) && (e.preventDefault(), !e.repeat && set(true))} onKeyUp={(e) => enter(e) && set(false)}>
       <title>{name}</title>
+      <RingBox x={k.x - 9} y={k.y - 9} w={k.w + 18} h={k.h + 18} />
       <rect class="cap" x={k.x} y={k.y} width={k.w} height={k.h} rx={10} />
       <text x={k.x + k.w / 2} y={k.y + k.h / 2 + (k.label === "SELECT" ? 8 : 11)} class="print keyname" text-anchor="middle" font-size={k.label === "SELECT" ? 21 : 30}>{k.label}</text>
       {k.blue && <rect x={k.x - 6} y={k.y + 50} width={k.w + 12} height={24} rx={3} fill="#3d6fc8" />}
@@ -135,22 +195,30 @@ function KnobView({ k, d, m }: { k: P["knobs"][number]; d: KnobDef; m: Model }) 
   const v = m.valueOf(d);
   const known = v !== null;
   const val = v ?? 64;
-  const drag = useRef<{ y: number; x: number; v: number } | null>(null);
+  const drag = useRef<{ y: number; x: number; v: number; touch: boolean } | null>(null);
   const set = (n: number) => m.turn(d, n);
   const angle = -135 + (270 * val) / 127;
   const t = ((angle - 90) * Math.PI) / 180, r = k.r;
-  const words = known ? `${val}: ${d.say(val)}` : "not read yet";
+  const off = m.ignored(d.id);
+  const words = `${known ? `${val}: ${d.say(val)}` : "not read yet"}${off ? `; ${off}` : ""}`;
   const ccText = d.print(m.selection);
   return (
-    <g class="control knob" role="slider" tabindex={0} aria-label={`${d.label} (${ccText})`} aria-valuemin={0} aria-valuemax={127} aria-valuenow={val} aria-valuetext={words} data-knob={d.id}
-      onPointerDown={(e) => (e.currentTarget.setPointerCapture(e.pointerId), (drag.current = { y: e.clientY, x: e.clientX, v: val }))}
+    <g class={`control knob ${known ? "" : "unread"} ${off ? "ignored" : ""}`} role="slider" tabindex={0} aria-label={`${d.label} (${ccText})`} aria-valuemin={0} aria-valuemax={127} aria-valuenow={known ? val : undefined} aria-valuetext={words} data-knob={d.id}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        const touch = e.pointerType !== "mouse";
+        // a touch keeps its capture only once it moves up or down: a sideways swipe is the browser's (pan-x), and scrolls
+        if (!touch) e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { y: e.clientY, x: e.clientX, v: val, touch };
+      }}
       onPointerMove={(e) => {
         const g = drag.current;
-        if (g) set(g.v + (g.y - e.clientY + (e.clientX - g.x) * 0.6) / (e.shiftKey ? 6 : 1.5));
+        if (!g) return;
+        if (g.touch && Math.abs(e.clientX - g.x) > Math.abs(e.clientY - g.y)) return;
+        set(g.v + (g.y - e.clientY + (g.touch ? 0 : (e.clientX - g.x) * 0.6)) / (e.shiftKey ? 6 : 1.5));
       }}
-      onPointerUp={() => (drag.current = null)} onPointerCancel={() => (drag.current = null)}
+      onPointerUp={() => (drag.current = null)} onPointerCancel={() => (drag.current = null)} onPointerLeave={(e) => e.pointerType !== "mouse" && (drag.current = null)}
       onWheel={(e) => {
-        if (document.activeElement !== e.currentTarget) return;
         e.preventDefault();
         set(val - Math.sign(e.deltaY) * (e.shiftKey ? 1 : 3));
       }}
@@ -162,6 +230,7 @@ function KnobView({ k, d, m }: { k: P["knobs"][number]; d: KnobDef; m: Model }) 
         set(n);
       }}>
       <title>{`${d.label} (${ccText}): ${words}${d.follows ? `. Follows ${d.follows}` : ""}`}</title>
+      <Ring x={k.x} y={k.y} r={r + 30} />
       {k.ring === "solid" ? (
         <>
           <circle cx={k.x} cy={k.y} r={r + 20} fill={BLUE} />
@@ -178,9 +247,10 @@ function KnobView({ k, d, m }: { k: P["knobs"][number]; d: KnobDef; m: Model }) 
       )}
       <circle cx={k.x} cy={k.y} r={r} fill="#121315" />
       <circle cx={k.x} cy={k.y - 4} r={r - 10} fill="#1c1d20" />
-      <line x1={k.x + (r - 30) * Math.cos(t)} y1={k.y + (r - 30) * Math.sin(t)} x2={k.x + (r - 4) * Math.cos(t)} y2={k.y + (r - 4) * Math.sin(t)} stroke={known ? "#f2f2f2" : "#777"} stroke-width={7} stroke-linecap="round" />
-      <text x={k.x} y={k.y + r + 46} class={`print lbl ${k.dark ? "ondark" : ""}`} text-anchor="middle">{d.label}</text>
-      <text x={k.x} y={k.y + r + 70} class="print cc" text-anchor="middle">{ccText}</text>
+      {known ? <line x1={k.x + (r - 30) * Math.cos(t)} y1={k.y + (r - 30) * Math.sin(t)} x2={k.x + (r - 4) * Math.cos(t)} y2={k.y + (r - 4) * Math.sin(t)} stroke="#f2f2f2" stroke-width={7} stroke-linecap="round" />
+        : <text x={k.x} y={k.y + 9} class="print notread small" text-anchor="middle">?</text>}
+      <text x={k.x} y={k.y + r + 48} class={`print lbl ${k.dark ? "ondark" : ""}`} text-anchor="middle">{d.label}</text>
+      <text x={k.x} y={k.y + r + 76} class={`print cc ${k.dark ? "ondark" : ""}`} text-anchor="middle">{ccText}</text>
     </g>
   );
 }
@@ -194,10 +264,11 @@ function SwitchView({ s, m }: { s: P["switches"][number]; m: Model }) {
   const at = pos ?? 0;
   const go = (i: number) => can && m.flip(s.id, Math.max(0, Math.min(n - 1, i)));
   const why = can ? "" : m.mode === "unit" ? ": set it on the unit; the page can't move the switches yet" : "";
-  const said = `${d.label}: ${pos === null ? "not read" : d.positions[at]}${why}`;
+  const off = m.ignored(s.id);
+  const said = `${d.label}: ${pos === null ? "not read" : d.positions[at]}${why}${off ? `; ${off}` : ""}`;
   const x0 = s.x - s.w / 2;
   return (
-    <g class={`control switch ${can ? "" : "off"}`} role="slider" tabindex={0} aria-label={d.label} aria-valuemin={0} aria-valuemax={n - 1} aria-valuenow={at} aria-valuetext={said} aria-disabled={can ? undefined : "true"} data-switch={s.id}
+    <g class={`control switch ${can ? "" : "off"} ${off ? "ignored" : ""}`} role="slider" tabindex={0} aria-label={d.label} aria-valuemin={0} aria-valuemax={n - 1} aria-valuenow={at} aria-valuetext={said} aria-disabled={can ? undefined : "true"} data-switch={s.id}
       onClick={(e) => {
         const b = (e.currentTarget.querySelector(".slot") as SVGGraphicsElement).getBoundingClientRect();
         go(n === 2 ? 1 - at : Math.round(((e.clientX - b.left) / b.width) * (n - 1)));
@@ -209,6 +280,7 @@ function SwitchView({ s, m }: { s: P["switches"][number]; m: Model }) {
         go(to);
       }}>
       <title>{`${said}. ${d.sends}`}</title>
+      <RingBox x={x0 - 10} y={s.y - 26} w={s.w + 20} h={52} />
       <rect class="slot" x={x0} y={s.y - 16} width={s.w} height={32} rx={4} fill="#0c0c0d" stroke="#555" />
       {pos !== null && <rect x={x0 + 8 + ((s.w - 40) * at) / Math.max(1, n - 1)} y={s.y - 12} width={24} height={24} rx={3} fill="#2b2c2f" stroke="#999" />}
       {d.positions.map((l, i) => (

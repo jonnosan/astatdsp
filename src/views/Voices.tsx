@@ -1,6 +1,6 @@
 /** W5, Voices (DSP): a DSP program of ours on OS 3.0.05, and back to the stock sound without switching off. Only on a build
  *  that has the staging op (W12); on any other the tab says why. Both actions are labelled UNTESTED ON A UNIT (tried.ts). */
-import { DSP_SAFE, NEEDS_3005, type DspRunning, type Model } from "../model.js";
+import { BRASS1_IGNORES, BRASS1_LFO2, DSP_SAFE, NEEDS_3005, type DspRunning, type Model } from "../model.js";
 import { BRASS1 } from "../dsp/brass1.js";
 import { Go, Untested } from "./bits.js";
 
@@ -24,7 +24,6 @@ export function VoicesView({ m }: { m: Model }) {
           <tr><td>Now running</td><td id="dsp-running">{m.mode === "none" ? "not connected" : RUNNING[d.running]}</td></tr>
         </tbody></table>
         {why && <p class="note" id="dsp-why">{why === NEEDS_3005 ? <>Needs OS 3.0.05: see <Go m={m} to="Firmware">the Firmware tab</Go>.{NEEDS_3005.slice(NEEDS_3005.indexOf(" The unit"))}</> : why}</p>}
-        {m.dspBrokeOff && <p class="warn" id="dsp-broke-off">A load of a DSP program broke off in this browser last time (the tab was closed during it). The unit is safe: a power cycle, or "Back to the stock sound", brings the stock sound back. <button class="btn small" onClick={() => m.forgetBrokeOff()}>Understood</button></p>}
       </div>
       <div class="grid">
         <div class="card" id="brass1">
@@ -33,6 +32,7 @@ export function VoicesView({ m }: { m: Model }) {
             The A-Station's own panel, keys and MIDI play it, as they play the stock sound; its knobs set its amounts.</p>
           <p class="dim">Sending it takes a few seconds: {BRASS1.words.length.toLocaleString("en")} program words and a 512-word pitch table, about 4.9 KB in pieces of 128 bytes. Leave the tab open and the unit on meanwhile.
             Source: dsp/brass1.asm (ours, MIT).</p>
+          <p class="dim" id="brass1-ignores">It doesn't read {[...Object.values(BRASS1_IGNORES), BRASS1_LFO2].join(", ")}, nor FM, and of the effects only the chorus and the reverb sound. While it runs, those controls are dimmed on the panel.</p>
           <p class="row">
             <button class="btn main" id="dsp-load" disabled={!!why || busy} title={why || undefined} onClick={() => void m.loadBrass1()}>{d.busy === "load" ? "Loading…" : "Load brass1"}</button>
           </p>

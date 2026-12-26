@@ -14,10 +14,24 @@ export const NOVATION_ZIP = "https://fael-downloads-prod.focusrite.com/customer/
 /** After the check, the first use: the Play tab. */
 export const PLAY_IT = "Play it: volume down, then a note (Z to M)";
 
+/** Why Next can't go on from this step yet, or "": a file to send first, a send to finish first. */
+function nextWhy(m: Model): string {
+  const f = m.fw.file, step = m.fw.step;
+  if (step === "file" && (!f || f.stock || f.demo !== (m.mode === "demo"))) return m.mode === "demo" ? "Next once the file is made: press \"Use the demo unit's made-up file\" above." : "Next once the file is made: choose astat2102.syx above.";
+  if (step === "send" && m.fw.result !== "sent") return m.fw.busy === "sending" ? "Next once the send has ended." : "Next once the whole file is sent: press Send it above.";
+  return "";
+}
+
 export function FirmwareView({ m }: { m: Model }) {
   const step = m.fw.step;
   const i = FW_STEPS.findIndex(([s]) => s === step);
   const next = FW_STEPS[i + 1]?.[0];
+  const gate = nextWhy(m);
+  // Next shows the step from its top, and gives it the keyboard
+  const goNext = (to: FwStep) => {
+    m.fwGo(to);
+    setTimeout(() => document.getElementById(`step-${to}`)?.focus(), 0);
+  };
   return (
     <>
       <h2>Put OS 3.0.05 on your A-Station <Untested id="install" risk /></h2>
@@ -27,10 +41,10 @@ export function FirmwareView({ m }: { m: Model }) {
         {FW_STEPS.map(([s, t]) => <button key={s} id={`fw-${s}`} class={s === step ? "on" : ""} aria-current={s === step ? "step" : undefined} onClick={() => m.fwGo(s)}>{t}</button>)}
       </nav>
       {m.isQuiet && <p class="note" id="quiet">While the unit may be in update mode the page sends nothing by itself, not even its regular check: only the file, when you press Send, and a single question when you press Check in step 8.</p>}
-      <div class="card fwstep" id={`step-${step}`}><Step m={m} step={step} /></div>
+      <div class="card fwstep" id={`step-${step}`} tabIndex={-1}><Step m={m} step={step} /></div>
       {m.fw.error && <p class="bad" role="alert" id="fw-error">{m.fw.error}</p>}
       {step === "check" ? <p><button class="btn main" id="fw-next" disabled={!!m.fw.busy} onClick={() => m.go("Play")}>Next: {PLAY_IT}</button></p>
-        : next && step !== "trouble" && step !== "back" && <p><button class="btn main" id="fw-next" disabled={!!m.fw.busy} onClick={() => m.fwGo(next)}>Next: {FW_STEPS[i + 1]?.[1]}</button></p>}
+        : next && step !== "trouble" && step !== "back" && <p class="row"><button class="btn main" id="fw-next" disabled={!!m.fw.busy || !!gate} onClick={() => goNext(next)}>Next: {FW_STEPS[i + 1]?.[1]}</button>{gate && <span class="dim" id="fw-next-why">{gate}</span>}</p>}
     </>
   );
 }
@@ -38,7 +52,7 @@ export function FirmwareView({ m }: { m: Model }) {
 function Ports({ m }: { m: Model }) {
   if (m.mode === "demo") return <p class="dim">The demo unit is connected. Its buttons (power, SELECT (mode), AUDITION) are in the demo box at the top.</p>;
   if (m.ports) return <PortPicker ports={m.ports} />;
-  return <p><button class="btn" id="fw-connect" onClick={() => void m.connect()}>Choose the MIDI ports…</button> <span class="dim">or try every step first on the <a href="#" onClick={(e) => (e.preventDefault(), m.startDemo("stock"), m.fwGo(m.fw.step))}>demo unit, as a stock unit</a>.</span></p>;
+  return <p><button class="btn" id="fw-connect" onClick={() => void m.connect()}>Choose the MIDI ports…</button> <span class="dim">or try every step first on the <a href="#" onClick={(e) => (e.preventDefault(), m.startDemo("stock", { then: () => m.fwGo(m.fw.step) }))}>demo unit, as a stock unit</a>.</span></p>;
 }
 
 function Step({ m, step }: { m: Model; step: FwStep }) {
@@ -64,7 +78,7 @@ function ForMe() {
         <tbody>
           <tr><td>For</td><td>The Novation <b>A-Station</b> running OS <b>2.1.02</b> (Novation's last), or one of ours: 3.0.03, 3.0.04 or 3.0.05.</td></tr>
           <tr><td>Not for</td><td>The K-Station (its updates are made for it alone). An A-Station on OS 1.x: first put Novation's 2.1.02 on it, with these same steps and Novation's file unchanged ("Going back"), then ours.</td></tr>
-          <tr><td>Which OS is on it</td><td>Switch it on: for less than half a second the display shows the version, <b>21</b> for 2.1, <b>30</b> for ours. Hold key 1 while switching on to see the rest after it: <b>02</b> on Novation's 2.1.02, <b>03</b>, <b>04</b> or <b>05</b> on ours.</td></tr>
+          <tr><td>Which OS is on it</td><td>Switch it on: for less than half a second the display shows the version, <b>21</b> for 2.1, <b>30</b> for ours. Hold key 3 while switching on to see the rest after it: <b>02</b> on Novation's 2.1.02, <b>03</b>, <b>04</b> or <b>05</b> on ours.</td></tr>
           <tr><td>You need</td><td>A computer with Chrome or Edge; a MIDI interface with both cables (your interface's OUT to the A-Station's MIDI IN, and its MIDI OUT back to your interface's IN, for the check at the end); Novation's free file (step 4).</td></tr>
           <tr><td>What is kept</td><td>Your programs and global settings: an OS update doesn't touch them. Nothing is lost.</td></tr>
           <tr><td>How long</td><td>About 5 minutes. The send takes about 72 seconds.</td></tr>
@@ -95,6 +109,7 @@ function Risks() {
 function Backup({ m }: { m: Model }) {
   const [files, setFiles] = useState<{ sound: Uint8Array | null; globals: Uint8Array | null }>({ sound: null, globals: null });
   const [busy, setBusy] = useState("");
+  const held = m.session?.busy.holds("controls") ?? (m.sounds.busy || null);
   const get = async (what: "sound" | "globals") => {
     setBusy(what);
     const d = await m.backup(what);
@@ -105,14 +120,16 @@ function Backup({ m }: { m: Model }) {
     <>
       <h3>Back up (optional) <Untested id="backup" /></h3>
       <p>A firmware update doesn't touch your programs or global settings. If you like a copy anyway: with the unit running normally (not in update mode), connected both ways,
-        the page asks it for its global settings and the sound now playing, and you keep them as files. Saving your 400 programs comes later, on the Sounds tab.</p>
+        the page asks it for its global settings and the sound now playing, and you keep them as files. To keep your 400 programs as a file too, save them first
+        on <Go m={m} to="Sounds" id="backup-sounds">the Sounds tab</Go> ("all 400 programs", then Read and save: about 40 seconds), then come back here.</p>
       <Ports m={m} />
       <p class="row">
-        <button class="btn" id="backup-globals" disabled={!m.session || !!busy} onClick={() => void get("globals")}>{busy === "globals" ? "Asking…" : "Read the global settings"}</button>
+        <button class="btn" id="backup-globals" disabled={!m.session || !!busy || !!held} title={held ?? undefined} onClick={() => void get("globals")}>{busy === "globals" ? "Asking…" : "Read the global settings"}</button>
         <Save data={files.globals} name="a-station-globals.syx" id="save-globals">Save a-station-globals.syx</Save>
-        <button class="btn" id="backup-sound" disabled={!m.session || !!busy} onClick={() => void get("sound")}>{busy === "sound" ? "Asking…" : "Read the current sound"}</button>
+        <button class="btn" id="backup-sound" disabled={!m.session || !!busy || !!held} title={held ?? undefined} onClick={() => void get("sound")}>{busy === "sound" ? "Asking…" : "Read the current sound"}</button>
         <Save data={files.sound} name="a-station-sound.syx" id="save-sound">Save a-station-sound.syx</Save>
       </p>
+      {held && <p class="dim" id="backup-busy">Not now: {held}.</p>}
       <p class="dim">These are the unit's own dumps (270 and 142 bytes); any SysEx librarian can send them back.</p>
     </>
   );
@@ -128,7 +145,7 @@ function File({ m, stock }: { m: Model; stock: boolean }) {
       <h3>{stock ? "Novation's file, unchanged" : "Make the file"}</h3>
       <ol>
         <li>Download Novation's <a href={NOVATION_ZIP} rel="noopener noreferrer">a-station-os2.zip</a> (the link starts a 3 MB download at once), from <Out href={NOVATION_DOWNLOADS}>Novation's downloads for its legacy Station synths</Out>.</li>
-        <li>Take <b>astat2102.syx</b> out of it. <b>Mac:</b> double-click the zip in Downloads; Finder makes a folder beside it with the file inside. <b>Windows:</b> right-click the zip, Extract All…, then open the folder it makes.</li>
+        <li>Take <b>astat2102.syx</b> out of it: it is in the zip's folder <b>astn_2102</b>, beside the folders Mac and PC (not <b>PC/astat2102.OS</b>, which is for Novation's own updater program). <b>Mac:</b> double-click the zip in Downloads; Finder makes a folder beside it, with astn_2102 inside. <b>Windows:</b> right-click the zip, Extract All…, then open the folder it makes, then astn_2102.</li>
         <li>Choose that file here: <label class="btn"><input type="file" id={stock ? "stock-file" : "fw-file"} accept=".syx" class="hidden" disabled={!!m.fw.busy} onChange={(e) => {
           const file = e.currentTarget.files?.[0];
           if (file) void file.arrayBuffer().then((b) => m.chooseFile(file.name, new Uint8Array(b), stock));
@@ -223,7 +240,7 @@ function Check({ m }: { m: Model }) {
   return (
     <>
       <h3>Check it took <Untested id="check" risk /></h3>
-      <p>First the unit itself: switched on with key 1 held, its display shows <b>{back ? "21" : "30"}</b> and then <b>{back ? "02" : "05"}</b>. Without a key held it shows <b>{back ? "21" : "30"}</b> and then its program number.</p>
+      <p>First the unit itself: switched on with key 3 held, its display shows <b>{back ? "21" : "30"}</b> and then <b>{back ? "02" : "05"}</b>. Without a key held it shows <b>{back ? "21" : "30"}</b> and then its program number.</p>
       <p>Then the page asks it (the unit's MIDI OUT must go back to your interface's IN):</p>
       <Ports m={m} />
       <p><button class="btn main" id="ask-unit" disabled={m.fw.busy === "asking" || !m.session} onClick={() => void m.check()}>Ask the unit</button></p>
@@ -259,7 +276,8 @@ function Back({ m }: { m: Model }) {
       <p>Then steps 5, 6 and 7: <a href="#" id="back-mode" onClick={(e) => (e.preventDefault(), m.fwGo("mode"))}>update mode</a>. At the end the unit shows <b>21</b> when it starts, and the page no longer gets an answer: Novation's OS ignores it.</p>
       <h3>Recovery <Untested id="recover" risk /></h3>
       <table><tbody>
-        <tr><td>It shows <b>nu oS</b> or <b>SE nd</b> at every start</td><td>An update was begun and not finished: send the file again from step 6.</td></tr>
+        <tr><td>It shows <b>nu oS</b> at a start with no key held</td><td>Update mode comes only with SELECT (mode) held at switch-on: check that key isn't held down or stuck, and switch on again. An update that stopped part-way writes nothing, so the old OS still starts. To update anyway, press AUDITION until <b>SE nd</b> and go on from step 6.</td></tr>
+        <tr><td>It shows <b>FA OS</b> for a moment at switch-on</td><td>Inferred from the unit's start-up code, not seen: the OS update area failed its check, and the unit runs the OS it left the factory with. Send Novation's file again ("Going back", then steps 5 to 7) to put 2.1.02 back.</td></tr>
         <tr><td>Dark display, or stuck at <b>30</b> or <b>21</b></td><td>Switch off. Hold SELECT (mode) and switch on: update mode is always there. Send Novation's file unchanged.</td></tr>
         <tr><td>Nothing helps</td><td id="factory-os">The A-Station keeps a copy of the OS it left the factory with, which no update writes, and a key combination at switch-on puts that copy back. On a unit bought new with OS 1.0.x (ours had 1.0.06) the copy is that 1.0.x; we haven't seen what the copy holds on a unit that came with 2.x, so don't count on it there.
           On any A-Station, whatever it came with, the way back is Novation's own OS 2.1.02 file through the normal update mode: the "Going back" steps above. Before putting the factory copy back, ask us: <BugReport m={m}>report it</BugReport>.</td></tr>

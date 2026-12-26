@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { BugReport as KitBug } from "../../kit/src/view/Links.js";
-import type { Model, Tab } from "../model.js";
+import { tabSlug, type Model, type Tab } from "../model.js";
 import { TRIALS, labelOf, type TrialId } from "../tried.js";
 
 /** The label on a part not yet tried on a unit through this page, with how it was tried as its tooltip. */
@@ -11,7 +11,7 @@ export function Untested({ id, risk }: { id: TrialId; risk?: boolean }) {
 }
 export const Out = ({ href, children }: { href: string; children: ComponentChildren }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
 export function Go({ m, to, children, id }: { m: Model; to: Tab; children: ComponentChildren; id?: string }) {
-  return <a href={`#${to}`} id={id} onClick={(e) => (e.preventDefault(), m.go(to))}>{children}</a>;
+  return <a href={`#${tabSlug(to)}`} id={id} onClick={(e) => (e.preventDefault(), m.go(to))}>{children}</a>;
 }
 export const BugReport = ({ m, children }: { m: Model; children?: ComponentChildren }) => <KitBug about={() => m.report()}>{children ?? "Report a bug"}</KitBug>;
 

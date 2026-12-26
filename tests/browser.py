@@ -83,7 +83,12 @@ class Visit:
         check(f"no sideways scroll ({w} px)", w <= 1)
 
     def tab(self, name):
-        self.click(f"nav[role=tablist] button:has-text('{name}')")
+        self.click(f"[role=tablist] button:has-text('{name}')")
+
+    def fault(self, sel):
+        """One of the demo box's faults: they are folded away in "Faults to try"."""
+        self.p.evaluate("document.getElementById('demo-faults').open = true")
+        self.click(sel)
 
     def done(self):
         check("no console errors" + (f": {self.errors[:3]}" if self.errors else ""), not self.errors)
@@ -129,7 +134,7 @@ def firmware_walk(v):
     v.shot("fw-mode")
     v.click("#fw-next")
     check("send: the time on your unit, the demo quicker", v.wait_text("#step-send", "On your unit about 1:12; the demo is quicker.", 1))
-    v.click("#demo-lose")
+    v.fault("#demo-lose")
     v.click("#send-it")
     ok = v.wait_text("#fw-progress", "sent", 3)
     check("progress shows" + ("" if ok else f": {v.p.locator('main').inner_text()[-400:]}"), ok)
@@ -204,7 +209,7 @@ def back_walk(v):
     check("check: installed again", v.wait_text("#fw-result", "Installed", 6))
     check("next after an install: play it", v.wait_text("#fw-next", "Play it: volume down, then a note (Z to M)", 1))
     v.click("#fw-next")
-    check("next goes to the Play tab", v.p.locator("nav[role=tablist] button[aria-selected=true]").first.inner_text() == "Play")
+    check("next goes to the Play tab", v.p.locator("[role=tablist] button[aria-selected=true]").first.inner_text() == "Play")
 
 
 def voices_walk(v):
@@ -222,7 +227,7 @@ def voices_walk(v):
     v.tab("Play")
     check("Play still works while brass1 runs", v.p.locator("#play-why").count() == 0)
     v.tab("Voices (DSP)")
-    v.click("#demo-dsp-silent")
+    v.fault("#demo-dsp-silent")
     v.click("#dsp-load")
     check("Voices: a load the DSP doesn't answer is explained", v.wait_text("#dsp-error", "DSP did not answer", 15))
     check("Voices: the unit is said to be safe", v.wait_text("#dsp-safe", "nothing is written to its flash", 2))
@@ -288,10 +293,10 @@ def sounds_walk(v, phone):
     check("Sounds: the confirm names the slot", v.wait_text("#store-confirm", "Store into program 312", 2) and v.wait_text("#store-confirm", "overwritten", 1))
     check("Sounds: the backup is always made, and the confirm says to keep it", v.wait_text("#backup-first", "keep it", 1) and v.p.locator("#backup-first input").count() == 0)
     v.shot("sounds-confirm")
-    v.click("#demo-protect")
+    v.fault("#demo-protect")
     v.click("#store-go")
     check("Sounds: memory protect on refuses, with how to turn it off", v.wait_text("#sounds-error", "Memory protect is on", 5) and v.wait_text("#sounds-error", "UTILITY", 1))
-    v.click("#demo-protect")
+    v.fault("#demo-protect")
     v.click("#store-ask")
     v.click("#store-go")
     ok = v.wait_text("#sounds-result", "Stored as program 312, and read back the same", 6)
@@ -312,6 +317,34 @@ def sounds_walk(v, phone):
     check("log: a bank read as one counting line", v.wait_text("#midi-log", "programs read from the unit's memory", 2))
     check("log: stores as one counting line", v.wait_text("#midi-log", "programs stored into the unit's memory", 2))
     check("log: the try in words", v.wait_text("#midi-log", "make this the current sound", 2))
+
+
+def extra_walk(v):
+    """The QA review's fixes in a browser: keys on every panel tab, Back between tabs, a new unit during a job asks first, and
+    a DSP load cut off by a reload said on the next visit."""
+    v.tab("Sounds")
+    check("Sounds: the keys under the panel", v.p.locator("#panel .strip .keyboard").count() == 1)
+    v.tab("Voices (DSP)")
+    v.tab("MIDI log")
+    v.p.go_back()
+    check("Back goes to the tab before", v.wait_text("[role=tablist] button[aria-selected=true]", "Voices", 2))
+    v.click("#dsp-load")
+    v.tab("Start")
+    check("Start: the demo unit in use, not offered again", v.wait_text("#in-use", "the demo unit", 2) and v.p.locator("#demo").count() == 0)
+    if v.p.locator("#mine").count():
+        v.click("#mine")
+        check("connecting during a load asks first, in the page", v.wait_text("#switch-ask", "would cut off what is running", 2))
+        v.click("#switch-cancel")
+        check("kept running", v.p.locator("#switch-ask").count() == 0)
+    v.tab("Voices (DSP)")
+    v.wait_text("#dsp-result", "brass1 runs", 15)
+    v.click("#dsp-load")
+    time.sleep(0.15)
+    v.p.once("dialog", lambda d: d.accept())
+    v.p.reload()
+    check("a load cut off by a reload is said at the next visit", v.wait_text("#dsp-broke-off", "broke off before it finished", 5))
+    v.click("#dsp-broke-off-ok")
+    check("Understood clears it", v.p.locator("#dsp-broke-off").count() == 0)
 
 
 def help_walk(v):
@@ -337,6 +370,10 @@ def play_walk(v, phone):
     for _ in range(4):
         v.p.keyboard.press("ArrowUp")
     check("readout shows the filter", v.wait_text("#readout", "frequency", 2))
+    check("a focused knob shows its ring", knob.evaluate("e => getComputedStyle(e.querySelector('.ring')).display") != "none")
+    if not phone:
+        h = v.p.locator("[data-knob=cutoff] .print.cc").first.evaluate("e => e.getBoundingClientRect().height")
+        check(f"the CC numbers are legible ({h:.1f} px)", h >= 10)
     time.sleep(0.6)
     v.click("#demo-turn")
     check("a knob turned on the unit shows", v.wait_text("#readout", "turned on the unit", 3))
@@ -348,7 +385,18 @@ def play_walk(v, phone):
     v.p.locator("body").click(position={"x": 5, "y": 5})
     v.p.keyboard.down("z")
     time.sleep(0.2)
+    check("Z plays C3", v.p.locator(".pk.on[data-note='48']").count() == 1)
+    v.p.keyboard.press("=")
     v.p.keyboard.up("z")
+    time.sleep(0.2)
+    check("Z let go after an octave change: nothing held", v.p.locator(".pk.on").count() == 0)
+    v.p.keyboard.press("-")
+    v.p.keyboard.down("x")
+    time.sleep(0.1)
+    v.tab("Help")
+    v.p.keyboard.up("x")
+    v.tab("Play")
+    check("X let go when the tab changed: nothing held", v.p.locator(".pk.on").count() == 0)
     v.click("#notes-off")
     v.tab("MIDI log")
     check("log has words", v.wait_text("#midi-log", "the knob reading was taken", 3) or v.wait_text("#midi-log", "turn knob", 1))
@@ -378,6 +426,7 @@ with sync_playwright() as pw:
         sounds_walk(v, w < 500)
         play_walk(v, w < 500)
         help_walk(v)
+        extra_walk(v)
         v.done()
     if not ONLY or ONLY == "single":
         v = Visit(browser, (ROOT / "dist" / "astatdsp-demo.html").as_uri(), 1280, 900, "single")
