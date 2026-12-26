@@ -859,7 +859,7 @@ export class Model {
     if (!after && !this.quietFor(step) && this.isQuiet) return LEAVE_DEMO_WHY;
     if (this.quietFor(step) && !this.isQuiet && !rec) {
       // D2: with the storage refusing, a record set here would never reach the tab that has your unit
-      if (this.mode !== "demo" && this.driver.blocked && !this.unitState.writable()) return "Not from this tab: this browser won't keep the page's notes, so the tab that has your unit would not know it is in update mode. Begin update mode in that tab.";
+      if (this.mode !== "demo" && !this.driver.held && !this.unitState.writable()) return "Not before your unit is connected in this tab: this browser won't keep the page's notes, so another tab with your unit would not know it is in update mode. Press Connect here first (or begin update mode in the tab that has your unit).";
       const job = this.running;
       if (job) return `Not now: ${job}. Update mode waits until it has ended.`;
       const other = this.mode === "demo" ? "" : this.realJobElsewhere;

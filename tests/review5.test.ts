@@ -368,7 +368,7 @@ describe("D2: the update-mode quiet belongs to the real unit", () => {
   it("A5: storage refused: the record kept in this tab's memory, said at step 5; a reload forgets it, as said", async () => {
     teardown();
     setup({ noStorage: true });
-    const r = realUnit();
+    const r = realUnit({ locks: fakeLocks() }); // without Web Locks too, no tab may connect (review6.test.ts)
     const a = model();
     const ports = async () => {
       expect(await a.connect()).toBe(true);

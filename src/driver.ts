@@ -135,6 +135,13 @@ export class Driver {
   /** Take the unit for this tab if no other tab has it. Whether this tab now drives it. */
   async take(): Promise<boolean> {
     if (this.held) return true;
+    // without Web Locks the tabs see each other only through the storage: with that refusing too, no tab may drive the unit
+    if (!this.locks && !storageWorks()) {
+      this.refused = "This browser can't make sure only one tab of the page drives your unit (no Web Locks, and it refuses to keep site data). Allow site data for this page, or use Chrome or Edge.";
+      this.blocked = true;
+      this.hooks.tell();
+      return false;
+    }
     const got = this.locks ? await this.request(true) : this.takeMark();
     this.blocked = !got;
     if (got) this.refused = "";
@@ -220,6 +227,17 @@ export class Driver {
     } catch {
       /* the channel is gone (the tab is closing) */
     }
+  }
+}
+
+function storageWorks(): boolean {
+  try {
+    localStorage.setItem("astatdsp:probe", "1");
+    const ok = localStorage.getItem("astatdsp:probe") === "1";
+    localStorage.removeItem("astatdsp:probe");
+    return ok;
+  } catch {
+    return false;
   }
 }
 

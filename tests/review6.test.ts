@@ -61,7 +61,7 @@ describe("D2: the record with the storage refusing", () => {
     await b.connect();
     b.go("Firmware");
     expect(b.fwGo("mode")).toBe(false);
-    expect(b.message).toMatch(/Begin update mode in that tab/);
+    expect(b.message).toMatch(/Press Connect here first/);
   }, 20000);
   it("G1: the same with a full quota (setItem throws, getItem works)", async () => {
     setup();
@@ -87,11 +87,33 @@ describe("D2: the record with the storage refusing", () => {
     // A sends as normal: B never claimed update mode, so the owner was told to begin it in A
     expect(r.sent.length - n0).toBeGreaterThan(0);
   }, 20000);
-  it("a tab with no other tab may still begin update mode with the storage refusing (kept in memory)", async () => {
+  it("a tab that never pressed Connect may not begin update mode while another drives and the storage refuses (r14g P1)", async () => {
+    setup({ noStorage: true });
+    const locks = fakeLocks();
+    const r = realUnit({ locks });
+    const b = model();
+    const a = model();
+    await a.connect();
+    await a.ports!.choose("input", "i");
+    await a.ports!.choose("output", "o");
+    a.session?.recheck();
+    await until(() => a.linked);
+    b.go("Firmware");
+    expect(b.fwGo("mode")).toBe(false);
+  }, 20000);
+  it("the driving tab may begin update mode with the storage refusing (kept in memory)", async () => {
     setup({ noStorage: true });
     realUnit({ locks: fakeLocks() });
     const a = model();
+    await a.connect();
     a.go("Firmware");
     expect(a.fwGo("mode")).toBe(true);
+  }, 20000);
+  it("no Web Locks and the storage refusing: no tab connects your unit (r14g P2)", async () => {
+    setup({ noStorage: true });
+    realUnit();
+    const a = model();
+    expect(await a.connect()).toBe(false);
+    expect(a.mode).not.toBe("unit");
   }, 20000);
 });
