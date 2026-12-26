@@ -12,10 +12,3 @@ export function LogTab({ m }: { m: Model }) {
     </div>
   );
 }
-
-/** Tabs of later phases: what they will hold. */
-export function SoundsView() {
-  return (
-    <div class="card"><h2>Sounds</h2><p class="dim">To come: the current sound as settings, saved to a file and put back after a check; your 400 programs by bank, backed up and restored.</p></div>
-  );
-}

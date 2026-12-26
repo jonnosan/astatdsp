@@ -1,7 +1,7 @@
 # The checklist
 
 What a complete page for a device with our own firmware must have (jtx-studio `.claude/skills/web-editor/SKILL.md`), and how far
-this one is (26 Dec 2026, phase 1 plus the Firmware tab). "Demo" means: gone through on the demo unit by `tests/browser.py` in
+this one is (26 Dec 2026: phase 1, the Firmware, Voices and Sounds tabs, Help). "Demo" means: gone through on the demo unit by `tests/browser.py` in
 headless Chrome at 1280 and 390 px and in a 700 px high window. **Nothing has been tried on a unit through this page yet**: every
 row's unit test is open, and `src/tried.ts` labels the parts not yet tried on a unit through the page. Tried on our unit through the public page (26 Dec 2026): connecting, making the file, installing, checking, going back to stock and on to 3.0.05 again.
 
@@ -20,10 +20,10 @@ row's unit test is open, and `src/tried.ts` labels the parts not yet tried on a 
 | W2 | Demo unit | demo | a model (`src/unit.ts`), not an emulator: OS 3.0.05, 3.0.04, 3.0.03 or stock; the display, lights, keys, knobs, dumps, the monitor's refusals, update mode with PA ER on a lost block; sound by WebAudio (`src/sound.ts`, three oscillators, 12/24 dB filter, two envelopes, LFOs, reverb). Its update file is marked and refused for a real unit. **Gaps:** keypad menus, the demo song, ring mod, sync, FM, effects other than reverb |
 | W3 | Getting the firmware on | demo | rows B1 to B8; the file made by `src/firmware/` |
 | W4 | Going back, and recovery | part | Novation's file sent unchanged, by the same steps; recovery starts from what the display shows. **Gap:** not gone through on the demo unit by the browser test (the unit test does it) |
-| W5 | Every feature of the firmware | part | panel, keys, knobs (as the unit's own knob or as CC), notes; Voices (DSP, demo): brass1 staged by op 0D in 128-byte pieces with each sum checked, op 09 with a fresh nonce, op 0E 1, and Back to the stock sound (op 0C), every refusal in words, the sound running tracked (unknown after a connection); the blob held byte for byte to `astation_dsp.py` (`tests/vectors/dsp.json`), the demo unit's ops to `ops5_test.py`'s states. **Open:** Sounds (current sound and 400 programs), a DSP program from a file, the demo song (04/05) |
+| W5 | Every feature of the firmware | part | panel, keys, knobs (as the unit's own knob or as CC), notes; Voices (DSP, demo): brass1 staged by op 0D in 128-byte pieces with each sum checked, op 09 with a fresh nonce, op 0E 1, and Back to the stock sound (op 0C), every refusal in words; the blob held byte for byte to `astation_dsp.py` (`tests/vectors/dsp.json`). Sounds (demo; `src/sounds.ts`, `src/views/Sounds.tsx`): the current sound read by request 40 and shown in groups (oscillators, mixer, filter, envelopes, LFOs, effects, arpeggiator, voice, wheels, panel selections) from all 128 bytes (`src/program.ts`, the OS's own CC/NRPN map), unknown bytes and bits as unknown; a program chosen (CC 32 + PC on the Rx channel from the globals) or read (request 41); following a program chosen on the unit by its PC on the Tx channel, only once our firmware answers (otherwise Read). Works on stock 2.1.02 too (the stock dumps). **Open:** a DSP program from a file, the demo song (04/05), editing the sound's settings on the Sounds tab |
 | W6 | The front panel, live | part | the display and lights by op 07 about 8 times a second, keys by op 06, knobs by op 08, a knob turned on the unit by its CC on the Tx channel. The LFO light is drawn and marked "can't read". **Gaps:** the switches can't be moved from the page (their events aren't traced): dimmed on a real unit with the reason; not on the Start, Firmware and Help tabs |
-| W7 | Your data as files | part | the globals and the current sound to files (Firmware step 3). **Open:** putting them back, the 400 programs |
-| W8 | Help, with credits | part | H1 to H9 present; Credits and Privacy written; the rest a first draft |
+| W7 | Your data as files | part | the globals and the current sound to files (Firmware step 3); Sounds (demo): the shown sound, one bank or all 400 to the unit's own SysEx (type 00, or type 01 control 0 per program), paced, one request at a time, progress, Stop, kit long-job guards; a file checked (header, type, length, bank/program, 7-bit data, version; no checksum in the format) and then tried (type 00, read back and compared) or stored into 300-499 only (type 01 control 1): a confirm naming the slot, the slot read and saved first (default on; always for a bank), refused with protect on (global byte 2, read just before) with how to turn it off, every stored program read back and compared. **Open:** putting the globals back from a file |
+| W8 | Help, with credits | demo | H1 to H9 written in full, Sounds and Voices covered; gone through by the browser test |
 | W9 | MIDI log | demo | rows L1 to L5 |
 | W10 | Connection | part | in the header always; the kit's `MidiPorts` (remembered ports, by name); the causes when nothing answers; recovers by itself. **Gap:** not tried on made-up ports (silent, taken, unplugged) in the browser test |
 | W11 | "Untested" labels | demo | one table, `src/tried.ts`, shown in Help. **Gap:** no test holds README and checklist to it yet |
@@ -37,7 +37,7 @@ row's unit test is open, and `src/tried.ts` labels the parts not yet tried on a 
 |---|---|---|---|
 | B1 | Is this for me? | demo | models and versions, how to read the version at switch-on, what is needed, time, what is kept |
 | B2 | Risks, plainly | demo | update mode never written, a part-way send writes nothing, tn oF wait, own risk |
-| B3 | Back up first | demo | optional: globals and current sound to files, on stock too (the owner asks) |
+| B3 | Back up first | demo | optional: globals and current sound to files, on stock too (the owner asks); all 400 programs on the Sounds tab |
 | B4 | Get the image legally | demo | Novation's zip linked, Mac and Windows unzip steps, SHA-256 before and after, nothing uploaded, result offered as a file |
 | B5 | Install | demo | update mode steps, ports, Send with progress, time left and Stop; wake lock and leave warning (kit guards); the page sends nothing else while the unit may be in update mode |
 | B6 | Check it took | demo | what the display shows, then one ping: installed, not answering (with how to tell why), or another build |
@@ -52,13 +52,13 @@ can't undo (programs and globals untouched); R5 the demo unit runs every step. *
 
 | ID | Section | State |
 |---|---|---|
-| H1 | Start | part (draft) |
-| H2 | Controls | part (draft) |
-| H3 | The device with our firmware | part (draft) |
-| H4 | Firmware | part (links to the tab, version shown) |
-| H5 | Limits | part (draft) |
-| H6 | Nothing happens? | part (W10 causes; B7 is on the Firmware tab) |
-| H7 | More | part (manual link to add) |
+| H1 | Start | built |
+| H2 | Controls | built |
+| H3 | The device with our firmware | built |
+| H4 | Firmware | built (links to the tab and to firmware/, version shown) |
+| H5 | Limits | built |
+| H6 | Nothing happens? | built (a table: W10's causes, Sounds' failures, protect; B7 on the Firmware tab) |
+| H7 | More | built (Novation's downloads page, the Firmware tab, firmware/, the page's source, our notes) |
 | H8 | Credits | built |
 | H9 | Privacy | built |
 
@@ -66,8 +66,8 @@ can't undo (programs and globals untouched); R5 the demo unit runs every step. *
 
 | ID | Must | State | How |
 |---|---|---|---|
-| L1 | Both ways, time, hex, words | demo | `src/meaning.ts`: every monitor op, reply and refusal, dumps, CCs by the A-Station's names, NRPNs; echoes of the page's own messages marked; "unknown" otherwise |
-| L2 | Polling and bulk as counting lines | demo | the panel read is polling; firmware blocks and DSP staging are groups |
+| L1 | Both ways, time, hex, words | demo | `src/meaning.ts`: every monitor op, reply and refusal, the stock dumps and requests 40-43 (a store says it writes the unit's memory), CCs by the A-Station's names, NRPNs; echoes of the page's own messages marked; "unknown" otherwise |
+| L2 | Polling and bulk as counting lines | demo | the panel read is polling; firmware blocks, DSP staging, a bank read and a bank store are groups |
 | L3 | Size limit, clear, Copy | demo | the kit's `LogView`, 24 KB kept |
 | L4 | Taken at the port | built | the kit's `tap` under the session; the firmware goes through the same tapped port |
 | L5 | Blocks by size, no serials | built | firmware blocks keep their 13-byte header only; the report has no port names |

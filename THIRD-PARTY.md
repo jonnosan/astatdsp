@@ -22,7 +22,9 @@
 Novation and A-Station are Focusrite's names, used only to say what this page works with. Not made or endorsed by Novation or
 Focusrite. Nothing of their firmware is in the repo or the page: `src/firmware/recipe.ts` holds our own bytes, and for theirs
 places, lengths and a SHA-256. The owner's copy of Novation's `astat2102.syx` is changed in the owner's browser. The panel is our
-own drawing from photos of our unit; the demo unit's sound and display font are ours.
+own drawing from photos of our unit; the demo unit's sound, display font and stored programs are ours (none of Novation's
+factory sounds is in the repo or the page). The program layout in `src/program.ts` is facts from the OS's own map and the user
+guide's lists, in our words.
 
 ## Preact's licence
 

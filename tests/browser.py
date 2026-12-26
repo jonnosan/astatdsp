@@ -179,6 +179,93 @@ def voices_walk(v):
     check("log has op 09 in words", v.wait_text("#midi-log", "load the DSP program staged at B400", 2))
 
 
+def syx(kind):
+    """Sound files of our own made-up bytes (never Novation's): a current sound, a bank of 100 programs, and a broken one."""
+    head = lambda t, c, b, p: bytes([0xF0, 0x00, 0x20, 0x29, 0x01, 0x40, 0x7F, t, c, 0x11, 0x02, b, p])
+    body = lambda k: bytes((i * k + 64) & 0x7F for i in range(128))
+    if kind == "sound":
+        return head(0, 0, 0, 0) + body(3) + b"\xF7"
+    if kind == "bank":
+        return b"".join(head(1, 0, 3, p) + body(p + 1) + b"\xF7" for p in range(100))
+    return head(0, 0, 0, 0) + body(3)[:90] + b"\xF7"
+
+
+def sounds_walk(v, phone):
+    """W5/W7 Sounds on the demo unit: read and show the current sound, choose a program, follow one chosen on the unit, save a
+    bank, a file checked (good and broken), tried, stored into 312 with the backup first and read back, and the refusals."""
+    v.tab("Sounds")
+    check("Sounds: says it works on Novation's OS too", v.wait_text("#sounds", "Novation's OS 2.1.02 and on ours", 3))
+    check("Sounds: labelled untested", v.wait_text("#current", "UNTESTED ON A UNIT", 2))
+    v.click("#read-current")
+    check("Sounds: the current sound shown", v.wait_text("#shown h2", "The current sound", 5))
+    check("Sounds: grouped as a player thinks", all(v.p.locator(f"#shown [data-group='{g}']").count() == 1 for g in ["Oscillators", "Filter", "Envelopes", "LFOs", "Effects", "Arpeggiator"]))
+    check("Sounds: real units", v.wait_text("#shown", "Hz", 1) and v.wait_text("#shown", "ms", 1))
+    check("Sounds: unknown bytes named", v.wait_text("#shown [data-group='Unknown']", "unknown", 1))
+    v.shot("sounds-current")
+    v.p.fill("#prog-number", "45")
+    v.click("#prog-choose")
+    check("Sounds: program 345 chosen", v.wait_text("#sounds-result", "Program 345 chosen", 5))
+    check("Sounds: shown as program 345", v.wait_text("#shown", "program 345", 2))
+    v.click("#demo-next-prog")
+    end = time.time() + 3
+    while time.time() < end and "345" in v.text("#shown h2"):
+        time.sleep(0.1)
+    check("Sounds: follows a program chosen on the unit", "345" not in v.text("#shown h2") and v.wait_text("#demo-display", "46", 1))
+    v.p.select_option("#save-which", "3")
+    v.click("#save-bank")
+    ok = v.wait_text("#made", "a-station-bank-3.syx", 15)
+    check("Sounds: bank 3 saved to a file" + ("" if ok else f": {v.text('#sounds')[-300:]}"), ok)
+    check("Sounds: 14,200 bytes", v.wait_text("#made", "14,200 bytes", 1))
+    v.p.set_input_files("#sound-file", files=[{"name": "broken.syx", "mimeType": "application/octet-stream", "buffer": syx("broken")}])
+    check("Sounds: a broken file is refused, with why", v.wait_text("#file-check", "not taken", 3) and v.wait_text("#file-check", "cut short", 1))
+    v.p.set_input_files("#sound-file", files=[{"name": "mine.syx", "mimeType": "application/octet-stream", "buffer": syx("sound")}])
+    check("Sounds: a good file fits", v.wait_text("#file-check", "fits", 3))
+    v.click("#audition")
+    check("Sounds: tried, read back the same", v.wait_text("#sounds-result", "plays it now", 5))
+    v.p.fill("#store-slot", "250")
+    v.click("#store-ask")
+    check("Sounds: a factory slot is refused", v.wait_text("#sounds-error", "factory bank", 2))
+    v.p.fill("#store-slot", "312")
+    v.click("#store-ask")
+    check("Sounds: the confirm names the slot", v.wait_text("#store-confirm", "Store into program 312", 2) and v.wait_text("#store-confirm", "overwritten", 1))
+    check("Sounds: backup first is on by default", v.p.locator("#backup-first").is_checked())
+    v.shot("sounds-confirm")
+    v.click("#demo-protect")
+    v.click("#store-go")
+    check("Sounds: memory protect on refuses, with how to turn it off", v.wait_text("#sounds-error", "Memory protect is on", 5) and v.wait_text("#sounds-error", "UTILITY", 1))
+    v.click("#demo-protect")
+    v.click("#store-ask")
+    v.click("#store-go")
+    ok = v.wait_text("#sounds-result", "Stored as program 312, and read back the same", 6)
+    check("Sounds: stored and read back" + ("" if ok else f": {v.text('#sounds')[-300:]}"), ok)
+    check("Sounds: the backup file is offered", v.wait_text("#made", "a-station-312-before.syx", 2))
+    v.p.set_input_files("#sound-file", files=[{"name": "bank3.syx", "mimeType": "application/octet-stream", "buffer": syx("bank")}])
+    check("Sounds: a bank file fits", v.wait_text("#file-check", "one bank", 3))
+    v.p.select_option("#bank-to", "4")
+    v.click("#store-bank-ask")
+    check("Sounds: the bank confirm says all 100 are overwritten", v.wait_text("#store-confirm", "all 100 programs of bank 4", 2))
+    v.click("#store-go")
+    ok = v.wait_text("#sounds-result", "all 100 read back the same", 20)
+    check("Sounds: bank stored after its backup" + ("" if ok else f": {v.text('#sounds')[-300:]}"), ok)
+    v.shot("sounds-stored")
+    if phone:
+        v.no_sideways()
+    v.tab("MIDI log")
+    check("log: a bank read as one counting line", v.wait_text("#midi-log", "programs read from the unit's memory", 2))
+    check("log: stores as one counting line", v.wait_text("#midi-log", "programs stored into the unit's memory", 2))
+    check("log: the try in words", v.wait_text("#midi-log", "make this the current sound", 2))
+
+
+def help_walk(v):
+    v.tab("Help")
+    for what in ["Start", "Controls", "The A-Station with our firmware", "Sounds and Voices", "Limits", "Nothing happens?", "More", "Credits", "Privacy"]:
+        check(f"help: {what}", v.wait_text(".help", what, 1))
+    check("help: Novation's downloads linked", v.p.locator(".help a[href*='downloads.focusrite.com/novation']").count() > 0)
+    check("help: our firmware folder linked", v.p.locator(".help a[href$='/tree/main/firmware']").count() > 0)
+    check("help: storage keys listed", v.wait_text(".help", "astatdsp:channel", 1) and v.wait_text(".help", "astatdsp:dsp-job", 1))
+    check("help: Sounds rows in the tried table", v.wait_text("#tried", "Storing a sound or a bank", 1))
+
+
 def play_walk(v, phone):
     v.tab("Play")
     check("panel display read", v.wait_text("#status", "3.0.05", 5))
@@ -227,7 +314,9 @@ with sync_playwright() as pw:
         v.no_sideways()
         firmware_walk(v)
         voices_walk(v)
+        sounds_walk(v, w < 500)
         play_walk(v, w < 500)
+        help_walk(v)
         v.done()
     if not ONLY or ONLY == "single":
         v = Visit(browser, (ROOT / "dist" / "astatdsp-demo.html").as_uri(), 1280, 900, "single")

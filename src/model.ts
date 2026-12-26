@@ -28,6 +28,7 @@ import { Echoes } from "./echo.js";
 import { describer } from "./meaning.js";
 import { KNOBS, NO_SELECTION, PROGRAM_BYTES, SWITCHES, mix12, mixFromLevels, switchKey, type KnobDef, type Selection } from "./params.js";
 import { Synth } from "./sound.js";
+import { Sounds } from "./sounds.js";
 import { DemoUnit, VERSION, keyName, type Firmware } from "./unit.js";
 
 export const REPO = "jonnosan/astatdsp";
@@ -117,7 +118,9 @@ export class Model {
   /** messages the port hands back (a virtual bus, a merge): logged as echoes, taken as nothing */
   private echoes = new Echoes();
   private echoIn = false;
-  log = new Log(describer(() => this.echoIn), 24_000);
+  log = new Log(describer(() => this.echoIn, () => this.sounds?.bulk ?? null), 24_000);
+  /** the Sounds tab: the current sound, programs, files (sounds.ts) */
+  readonly sounds: Sounds = new Sounds(this);
   /** what the last ping said; null until our firmware answered */
   version: [number, number] | null = null;
   build: Build | null = null;
@@ -167,6 +170,10 @@ export class Model {
   go(tab: Tab) {
     this.tab = tab;
     this.tell();
+  }
+  /** whether the message coming in now is the port handing back one the page sent */
+  get echoing() {
+    return this.echoIn;
   }
   get linked() {
     return this.session?.status.phase === "ready" && !!this.build;
@@ -256,6 +263,7 @@ export class Model {
     }, keyRules({ holdMs: 8000 }));
     this.offs.push(this.keys.subscribe(() => this.tell()));
     this.offs.push(s.port.listen((m) => this.heard(m)));
+    this.offs.push(s.port.listen((m) => this.sounds.heard(m)));
     let was = s.status.phase;
     this.offs.push(
       s.subscribe((now) => {
@@ -301,20 +309,35 @@ export class Model {
     const s = this.session, v = this.version;
     if (!s || !v) return;
     try {
-      const g = await s.run((x) => x(dumpRequest(DUMP.askGlobals, v), (m) => dumpData(m, DUMP.globals), 2500));
-      if (g) {
-        this.setChannel((g[GLOBAL.rx] ?? 0) + 1);
-        this.txChannel = (g[GLOBAL.tx] ?? 0) + 1;
-      }
-      const d = await s.run((x) => x(dumpRequest(DUMP.askSound, v), (m) => dumpData(m, DUMP.sound), 2500));
-      if (d) {
-        for (const [key, at] of PROGRAM_BYTES) this.setValue(key, d[at] ?? 0, "dump");
-        this.setValue("mix12", mixFromLevels(d[37] ?? 0, d[38] ?? 0), "dump");
-      }
+      const g = await s.run((x) => x(dumpRequest(DUMP.askGlobals, v), (m) => (this.echoIn ? undefined : dumpData(m, DUMP.globals)), 2500));
+      if (g) this.takeGlobals(g);
+      const d = await s.run((x) => x(dumpRequest(DUMP.askSound, v), (m) => (this.echoIn ? undefined : dumpData(m, DUMP.sound)), 2500));
+      if (d) this.takeSound(d);
     } catch {
       /* not answered: the knobs stay "not read" */
     }
     this.tell();
+  }
+  /** The current sound's bytes: what the knobs show. */
+  takeSound(d: Uint8Array) {
+    for (const [key, at] of PROGRAM_BYTES) this.setValue(key, d[at] ?? 0, "dump");
+    this.setValue("mix12", mixFromLevels(d[37] ?? 0, d[38] ?? 0), "dump");
+  }
+  /** The globals: the Rx channel (where notes, CCs and program changes go) and the Tx channel (where the unit's come from). */
+  takeGlobals(g: Uint8Array) {
+    const rx = (g[GLOBAL.rx] ?? 0) + 1;
+    if (rx !== this.channel) this.setChannel(rx);
+    this.txChannel = (g[GLOBAL.tx] ?? 0) + 1;
+  }
+  /** A file the page made, handed to the browser to save (nothing leaves the browser). */
+  download(name: string, data: Uint8Array) {
+    if (typeof document === "undefined" || typeof URL.createObjectURL !== "function") return;
+    const url = URL.createObjectURL(new Blob([data as unknown as BlobPart], { type: "application/octet-stream" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
   // ---- what the unit sends by itself
@@ -657,6 +680,7 @@ export class Model {
 
   stop() {
     this.abortSend?.abort();
+    this.sounds?.reset();
     this.keys?.releaseAll();
     this.keys?.dispose();
     this.poller?.stop();

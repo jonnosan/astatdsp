@@ -8,7 +8,11 @@
  *    lab/astation/monitor/ops5_test.py expects of the firmware in Ghidra's emulator. Ops it has no model for are refused as
  *    the unit would refuse them; poke and call are refused (never sent by the page anyway).
  *    Started as a stock unit (OS 2.1.02) it ignores every type 08 message, as the stock parser does;
- *  - the stock dump requests: type 40 gets the current sound (142 bytes), 43 the globals (270 bytes);
+ *  - the stock dump requests: type 40 gets the current sound (142 bytes), 43 the globals (270 bytes), 41 one program (142),
+ *    42 a pair (270); and the dumps: 00 becomes the current sound, 01 and 02 with control 1 are stored (not with memory
+ *    protect on, and not with control 0, as on our unit), with byte 43 cleared for a sound of OS 1.0.07 or older. Its 400
+ *    programs are made-up sounds of ours (FLAVOUR below), not Novation's factory sounds. Faults: memory protect, and the next
+ *    reply cut short;
  *  - the panel: the display and its dots, the five mode lights and FUNCTION, MODE stepping through the modes as the unit does
  *    (Program, Save, Utility, MIDI Tx channel, MIDI Rx channel), + and − and the number keys picking programs, AUDITION
  *    sounding a note while held. Keypad menus (FUNCTION on shift) are not modelled;
@@ -18,7 +22,7 @@
  *
  *  Replies come after one loop of 5 ms plus the bytes' time at 31,250 baud, roughly as a DIN cable would bring them. */
 import { Simulator } from "../kit/src/core/simulator.js";
-import { DUMP, GLOBAL, HEAD, KEY, MON, OP, PANEL_BYTES, b7, nibbles, u7, unNibble } from "./device.js";
+import { DUMP, GLOBAL, HEAD, KEY, MON, OP, PANEL_BYTES, afterTaking, b7, nibbles, u7, unNibble } from "./device.js";
 import { KNOBS, NO_SELECTION, PROGRAM_BYTES, SWITCHES, knobBySlot, mix12, mixFromLevels, switchById, switchKey, type KnobDef, type Selection } from "./params.js";
 import { charOf as charOfSeg, segmentsOf } from "./segments.js";
 import type { Patch, Synth } from "./sound.js";
@@ -88,6 +92,16 @@ export class DemoUnit extends Simulator implements Patch {
   loseBlock = false;
   /** demo fault: the DSP does not answer the next load (op 09 refuses 07, and the gate stays on) */
   dspSilent = false;
+  /** memory protect (global byte 2 = 0): stores are ignored, as the unit ignores them */
+  protect = false;
+  /** demo fault: the next dump it sends comes out 20 bytes short */
+  shortReply = false;
+  /** the programs stored, by number; the rest are made up from FLAVOUR */
+  readonly memory = new Map<number, Uint8Array>();
+  /** the edit buffer's bytes; the knobs' values lie over it */
+  buffer = new Uint8Array(128);
+  /** a bank chosen by CC 32, for the next program change */
+  private bankSel: number | null = null;
   dsp: DspState = "stock";
   /** the program op 09 last loaded, if it was brass1 */
   dspProgram: "brass1" | "other" | null = null;
@@ -254,12 +268,20 @@ export class DemoUnit extends Simulator implements Patch {
     }
   }
 
-  /** A program: one of our patches by its last digit. */
+  /** A program: as stored, or one of our patches by its last digit. */
   load(program: number) {
     this.program = program;
+    this.applyBlock(this.memory.get(program) ?? madeUp(program));
+  }
+  /** 128 bytes into the edit buffer: the knobs' values and the switches from them. */
+  applyBlock(b: Uint8Array) {
+    this.buffer = b.slice();
+    const vol = this.values.get("cc7") ?? 100;
     this.values = new Map(Object.entries(INIT));
-    this.switches = new Map([["octave0", 1], ["octave1", 1], ["octave2", 1], ["slope", 1]]);
-    for (const [k, v] of Object.entries(FLAVOUR[program % 10] ?? {})) (k.startsWith("cc") || k.startsWith("n") ? this.values : this.switches).set(k, v);
+    this.values.set("cc7", vol);
+    for (const [k, at] of DEMO_BYTES) this.values.set(k, b[at] ?? 0);
+    this.values.set("mix12", mixFromLevels(b[37] ?? 0, b[38] ?? 0));
+    this.switches = switchesOf(b);
     this.edited = false;
     this.sound?.update(this.patch);
   }
@@ -306,7 +328,7 @@ export class DemoUnit extends Simulator implements Patch {
       this.typed = null;
     } else if (code === KEY["+"] || code === KEY["-"]) {
       const by = code === KEY["+"] ? 1 : -1;
-      if (this.mode === 0 || this.mode === 3) this.load(((this.program - 100 + by + 400) % 400) + 100);
+      if (this.mode === 0 || this.mode === 3) this.choose(((this.program - 100 + by + 400) % 400) + 100);
       else if (this.mode === 1) this.rx = ((this.rx - 1 + by + 16) % 16) + 1;
       else if (this.mode === 2) this.tx = ((this.tx - 1 + by + 16) % 16) + 1;
       else this.saveTo = ((this.saveTo - 100 + by + 400) % 400) + 100;
@@ -314,11 +336,17 @@ export class DemoUnit extends Simulator implements Patch {
       const n = code - 0x30;
       if (this.typed === null) this.typed = n;
       else {
-        this.load(Math.floor(this.program / 100) * 100 + this.typed * 10 + n);
+        this.choose(Math.floor(this.program / 100) * 100 + this.typed * 10 + n);
         this.typed = null;
       }
     }
     this.tell();
+  }
+  /** A program chosen on the panel: loaded, and CC 32 + program change sent on the Tx channel, as the unit does (X2). */
+  choose(n: number) {
+    this.load(n);
+    this.emit(Uint8Array.from([0xb0 | (this.tx - 1), 32, Math.floor(n / 100)]));
+    this.emit(Uint8Array.from([0xc0 | (this.tx - 1), n % 100]));
   }
   /** A knob moved, from op 08 or by hand: the sound follows and its CC goes out on the Tx channel. */
   knob(slot: number, value: number, by: "page" | "hand") {
@@ -348,6 +376,7 @@ export class DemoUnit extends Simulator implements Patch {
     const d = switchById.get(id);
     if (!d) return;
     this.switches.set(switchKey(d, this.selection), position);
+    packSwitches(this.buffer, new Map([[switchKey(d, this.selection), position]]), true);
     this.note(`${d.label} set to ${d.positions[position]}`);
     this.sound?.update(this.patch);
     this.tell();
@@ -377,7 +406,8 @@ export class DemoUnit extends Simulator implements Patch {
     if (kind === 0x90 && d2 > 0) this.play(d1, d2);
     else if (kind === 0x80 || kind === 0x90) this.stopNote(d1);
     else if (kind === 0xb0) {
-      if (d1 === 98) this.nrpnNumber = d2;
+      if (d1 === 32) this.bankSel = d2 >= 1 && d2 <= 4 ? d2 : this.bankSel; // 1-4 only; CC 0 is ignored
+      else if (d1 === 98) this.nrpnNumber = d2;
       else if (d1 === 6 && this.nrpnNumber !== null) this.values.set(`n${this.nrpnNumber}`, d2);
       else if (d1 === 120 || d1 >= 123) {
         this.sound?.allOff(this);
@@ -388,7 +418,7 @@ export class DemoUnit extends Simulator implements Patch {
         this.edited = true;
       }
       this.sound?.update(this.patch);
-    } else if (kind === 0xc0) this.load(Math.floor(this.program / 100) * 100 + Math.min(99, d1));
+    } else if (kind === 0xc0) this.load((this.bankSel ?? Math.floor(this.program / 100)) * 100 + Math.min(99, d1));
     this.tell();
   }
   protected answer(m: Uint8Array): Uint8Array | null {
@@ -398,11 +428,11 @@ export class DemoUnit extends Simulator implements Patch {
     if (ch !== 0x7f && ch !== this.rx - 1) return null;
     const type = m[7] ?? 0;
     const ver = VERSION[this.firmware];
-    if (type === DUMP.askSound || type === DUMP.askGlobals) {
+    if (type >= 0x40 && type <= 0x43) {
       if (m.length !== 14) return null;
-      const data = type === DUMP.askSound ? this.programBytes() : this.globalBytes();
-      return Uint8Array.from([...HEAD, 0x7f, type === DUMP.askSound ? DUMP.sound : DUMP.globals, 0, ver[0], ver[1], 0, 0, ...data, 0xf7]);
+      return this.cut(this.dumpFor(type, m[8] ?? 0, m[11] ?? 0, m[12] ?? 0, ver));
     }
+    if (type <= 0x02) return (this.take(type, m), null);
     if (type !== MON || this.firmware === "stock") return null; // the stock parser resets on any type from 4 to 0x3F
     return this.monitor(m);
   }
@@ -522,14 +552,50 @@ export class DemoUnit extends Simulator implements Patch {
     this.setDsp("ours", brass ? "brass1" : "other");
     return out(0x49, 0);
   }
+  /** The reply to request 40 to 43, or null where the unit sends nothing (41/42 out of range). */
+  private dumpFor(type: number, c: number, b: number, p: number, ver: [number, number]): Uint8Array | null {
+    const head = (t: number, cb: number, bank: number, prog: number) => [...HEAD, 0x7f, t, cb, ver[0], ver[1], bank, prog];
+    if (type === DUMP.askSound) return Uint8Array.from([...head(DUMP.sound, 0, 0, 0), ...this.programBytes(), 0xf7]);
+    if (type === DUMP.askGlobals) return Uint8Array.from([...head(DUMP.globals, 0, 0, 0), ...this.globalBytes(), 0xf7]);
+    const bank = c ? b : Math.floor(this.program / 100); // control 0: the selected bank
+    if (!(bank >= 1 && bank <= 4 && p <= 99) || (type === 0x42 && p % 2)) return null;
+    const at = (n: number) => this.memory.get(n) ?? madeUp(n);
+    if (type === 0x41) return Uint8Array.from([...head(DUMP.program, c, bank, p), ...at(bank * 100 + p), 0xf7]);
+    return Uint8Array.from([...head(DUMP.pair, c, bank, p), ...at(bank * 100 + p), ...at(bank * 100 + p + 1), 0xf7]);
+  }
+  /** The fault: the next reply 20 bytes short (the middle lost, as an interface dropping bytes would). */
+  private cut(r: Uint8Array | null) {
+    if (!r || !this.shortReply) return r;
+    this.shortReply = false;
+    return Uint8Array.from([...r.subarray(0, 40), ...r.subarray(60)]);
+  }
+  /** A dump that came in: 00 the current sound; 01/02 stored with control 1 unless protect is on. Bad lengths are dropped. */
+  private take(type: number, m: Uint8Array) {
+    const ver: [number, number] = [m[9] ?? 0, m[10] ?? 0];
+    const len = type === DUMP.pair ? 256 : 128;
+    if (m.length !== 14 + len || m.subarray(13, -1).some((x) => x > 0x7f)) return;
+    const data = m.slice(13, -1);
+    if (type === DUMP.sound) {
+      this.applyBlock(afterTaking(data, ver));
+      this.edited = true;
+      this.note("a sound came in over MIDI (not stored)");
+      return this.tell();
+    }
+    const c = m[8] ?? 0, bank = m[11] ?? 0, p = m[12] ?? 0;
+    if (c !== 1 || !(bank >= 1 && bank <= 4 && p <= 99)) return this.note("a program dump with control 0: taken, not stored");
+    if (this.protect) return (this.note("memory protect is on: nothing stored (the FUNCTION light flashes)"), this.tell());
+    for (let k = 0; k * 128 < len; k++) this.memory.set(bank * 100 + p + k, afterTaking(data.slice(k * 128, (k + 1) * 128), ver));
+    this.note(`stored as program ${bank * 100 + p}${len > 128 ? ` and ${bank * 100 + p + 1}` : ""}`);
+    this.tell();
+  }
   programBytes(): Uint8Array {
-    const d = new Uint8Array(128);
-    for (const [key, at] of PROGRAM_BYTES) d[at] = this.get(key) & 0x7f;
+    const d = this.buffer.slice();
+    for (const [key, at] of DEMO_BYTES) d[at] = this.get(key) & 0x7f;
     return d;
   }
   globalBytes(): Uint8Array {
     const d = new Uint8Array(256);
-    d[2] = 1;
+    d[2] = this.protect ? 0 : 1;
     d[GLOBAL.rx] = this.rx - 1;
     d[GLOBAL.tx] = this.tx - 1;
     return d;
@@ -551,3 +617,62 @@ export const KEY_NAMES: Record<number, string> = {
 };
 export const keyName = (code: number) => KEY_NAMES[code] ?? `key ${code.toString(16)}`;
 export { NO_SELECTION, SWITCHES };
+
+/** The knob values the demo unit keeps, and their program bytes: the page's, and the reverb send (byte 107) it plays. */
+const DEMO_BYTES: [string, number][] = [...PROGRAM_BYTES, ["cc91", 107]];
+/** Bytes whose zero is 64 (signed), and the arp rate (120 BPM), for a made-up sound. */
+const SIGNED = [4, ...Array.from({ length: 24 }, (_, i) => 7 + i), 31, 32, 33, 34, 35, 36, 48, 49, 50, 51, 52, 53, 54, 55, 57, 58, 61, 66, 81, 82, 83, 92, 98, 108, 111, 114, 117];
+/** The demo's own sound for program n: one of our patches by its last digit, a little different for each n. Not Novation's. */
+export function madeUp(n: number): Uint8Array {
+  const b = new Uint8Array(128);
+  for (const i of SIGNED) b[i] = 64;
+  b[84] = 56;
+  b[125] = 64;
+  const v = new Map<string, number>(Object.entries(INIT));
+  const sw = new Map<string, number>([["octave0", 1], ["octave1", 1], ["octave2", 1], ["slope", 1]]);
+  for (const [k, x] of Object.entries(FLAVOUR[n % 10] ?? {})) (k.startsWith("cc") || k.startsWith("n") ? v : sw).set(k, x);
+  v.set("cc105", Math.max(0, Math.min(127, (v.get("cc105") ?? 64) + ((n * 7) % 17) - 8)));
+  if (n === 499) for (const k of ["cc91", "cc74", "cc75"]) v.set(k, 0); // a plain sound to start from
+  const [a, c] = mix12(v.get("mix12") ?? 64);
+  v.set("cc72", a);
+  v.set("cc73", c);
+  for (const [k, at] of DEMO_BYTES) b[at] = (v.get(k) ?? b[at] ?? 0) & 0x7f;
+  packSwitches(b, sw);
+  return b;
+}
+const setBits = (b: Uint8Array, at: number, lo: number, w: number, x: number) => {
+  const mask = ((1 << w) - 1) << lo;
+  b[at] = ((b[at] ?? 0) & ~mask) | ((x << lo) & mask);
+};
+const field = (b: Uint8Array, at: number, lo: number, w: number) => ((b[at] ?? 0) >> lo) & ((1 << w) - 1);
+/** The switches into the program's packed bytes (program.ts names the fields). */
+function packSwitches(b: Uint8Array, sw: Map<string, number>, only = false) {
+  const g = (k: string, d = 0) => sw.get(k) ?? d;
+  const bits = (b: Uint8Array, at: number, lo: number, w: number, x: number, k?: string) => (!only || (k && sw.has(k))) && setBits(b, at, lo, w, x);
+  for (let o = 0; o < 3; o++) {
+    bits(b, 5, 2 * o, 2, g(`oscWave${o}`) ? 3 : 2, `oscWave${o}`);
+    bits(b, 6, 2 * o, 2, g(`octave${o}`, 1), `octave${o}`);
+  }
+  bits(b, 6, 6, 1, g("sync"), "sync");
+  bits(b, 0, 5, 1, g("slope", 1), "slope");
+  for (let l = 0; l < 2; l++) bits(b, 78, 2 + 2 * l, 2, g(`lfoWave${l}`), `lfoWave${l}`);
+  bits(b, 127, 0, 2, g("oscSelect"), "oscSelect");
+  bits(b, 127, 2, 2, g("source"), "source");
+  bits(b, 127, 4, 2, g("pwmSource"), "pwmSource");
+  bits(b, 127, 6, 1, g("lfoSelect"), "lfoSelect");
+}
+function switchesOf(b: Uint8Array) {
+  const sw = new Map<string, number>();
+  for (let o = 0; o < 3; o++) {
+    sw.set(`oscWave${o}`, field(b, 5, 2 * o, 2) === 3 ? 1 : 0);
+    sw.set(`octave${o}`, field(b, 6, 2 * o, 2));
+  }
+  sw.set("sync", field(b, 6, 6, 1));
+  sw.set("slope", field(b, 0, 5, 1));
+  for (let l = 0; l < 2; l++) sw.set(`lfoWave${l}`, field(b, 78, 2 + 2 * l, 2));
+  sw.set("oscSelect", Math.min(2, field(b, 127, 0, 2)));
+  sw.set("source", Math.min(2, field(b, 127, 2, 2)));
+  sw.set("pwmSource", Math.min(1, field(b, 127, 4, 2)));
+  sw.set("lfoSelect", field(b, 127, 6, 1));
+  return sw;
+}

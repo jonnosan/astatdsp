@@ -23,8 +23,15 @@ export const TRIALS = {
   back: { part: "Going back to Novation's OS 2.1.02", state: "unit", how: "On our A-Station through this page from its public address, 26 Dec 2026: Novation's file unchanged, 98 messages, tn oF; it started 21, its globals answered 11 02, the page's questions went unanswered; then on to 3.0.05 again" },
   dspLoad: { part: "Loading a DSP program (brass1) on OS 3.0.05", state: "untested", how: "On our A-Station through this page from its public address, 26 Dec 2026: all 39 pieces staged with their sums right, the load and the gate answered with no refusal; the sound itself not yet heard or measured on the unit, so the label stays" },
   dspBack: { part: "Back to the stock sound (op 0C) without switching off", state: "unit", how: "On our A-Station through this page from its public address, 26 Dec 2026: from brass1 playing, answered done, and the page went back to reading the panel" },
+  soundRead: { part: "Reading the current sound and showing its settings", state: "untested", how: `${DEMO}; request 40 answered our own tools on 2.1.02 (5 Dec 2026) and on 3.0.0x` },
+  follow: { part: "Following a program chosen on the unit", state: "untested", how: `${DEMO}. That the unit sends CC 32 and a program change on its Tx channel is read from its code, not seen on the unit yet` },
+  choose: { part: "Choosing a program on the unit (CC 32, then program change)", state: "untested", how: `${DEMO}; the same two messages chose programs on our unit from our own tools (7 Dec 2026)` },
+  programRead: { part: "Reading one program, a bank or all 400 (request 41)", state: "untested", how: `${DEMO}. Request 41 is read from the unit's code and the manual; our own tools read programs another way (program change, then the current sound)` },
+  audition: { part: "Trying a sound from a file (not stored)", state: "untested", how: `${DEMO}; a current-sound dump changed the sound on our unit from our own tools (5 and 10 Dec 2026)` },
+  store: { part: "Storing a sound or a bank from a file into 300-499, with the backup first and the read-back", state: "untested", how: `${DEMO}; a program dump with control 1 stored program 300 on our unit from our own tools, read back the same (6 Dec 2026)` },
+  protect: { part: "Refusing to store while memory protect is on (read from the globals)", state: "untested", how: `${DEMO}; global byte 2 read 0 with protect on and 1 with it off on our unit (5 and 6 Dec 2026)` },
   recover: { part: "Recovery when it doesn't start", state: "untested", how: "Not tried. MODE at power-on reached update mode on our unit every time" },
 } satisfies Record<string, Trial> as Record<string, Trial>;
-export type TrialId = "connect" | "panel" | "keys" | "knobs" | "ccs" | "fromUnit" | "dumps" | "backup" | "make" | "install" | "check" | "back" | "dspLoad" | "dspBack" | "recover";
+export type TrialId = "connect" | "panel" | "keys" | "knobs" | "ccs" | "fromUnit" | "dumps" | "backup" | "make" | "install" | "check" | "back" | "dspLoad" | "dspBack" | "recover" | "soundRead" | "follow" | "choose" | "programRead" | "audition" | "store" | "protect";
 export const UNTESTED = "UNTESTED ON A UNIT";
 export const labelOf = (id: TrialId): string | null => (TRIALS[id]?.state === "unit" ? null : UNTESTED);

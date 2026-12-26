@@ -61,3 +61,7 @@ svg.face .print{pointer-events:none;font-family:system-ui,sans-serif}
 .pk.white{width:40px;height:126px;background:#e9e7e2;border:1px solid #777}.pk.black{width:26px;height:78px;background:#111;border:1px solid #444;z-index:1}
 .pk.on{background:var(--acc)!important}
 @media (max-width:600px){header h1{font-size:16px}.lcd{font-size:24px}}
+/* the Sounds tab */
+#shown .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
+#shown td.via{white-space:nowrap;overflow-wrap:normal;width:1%}
+#shown td{font-size:13px}

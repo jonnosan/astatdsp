@@ -5,7 +5,7 @@
  *  - A run of DSP staging blocks (0D) is a group: one counting line, by size, not contents (L5).
  *  - A dump's data and staging blocks are hidden after their header. */
 import type { Describe, Meaning } from "../kit/src/core/log.js";
-import { DUMP, HEAD, MON, OP, PANEL_BYTES, REFUSALS, buildOf, u7, unNibble } from "./device.js";
+import { DUMP, HEAD, MON, OP, PANEL_BYTES, REFUSALS, buildOf, u7, unNibble, versionName } from "./device.js";
 import { KNOBS, SWITCHES } from "./params.js";
 import { charOf } from "./segments.js";
 import { MODES, keyName } from "./unit.js";
@@ -98,8 +98,9 @@ function monitor(dir: "in" | "out", m: Uint8Array): Meaning {
 }
 
 /** @param echo whether the message coming in now is the port handing back one the page sent (echo.ts) */
-export function describer(echo: () => boolean = () => false): Describe {
-  const plain = words(echo);
+/** @param bulk the counting line of a long Sounds job under way (a bank read, a bank store), or null */
+export function describer(echo: () => boolean = () => false, bulk: () => string | null = () => null): Describe {
+  const plain = words(echo, bulk);
   return (dir, m) => {
     if (dir !== "in" || !echo()) return plain(dir, m);
     const d = plain("out", m);
@@ -107,7 +108,33 @@ export function describer(echo: () => boolean = () => false): Describe {
   };
 }
 
-function words(_echo: () => boolean): Describe {
+const prog = (m: Uint8Array) => (m[11] ?? 0) * 100 + (m[12] ?? 0);
+const verWords = (m: Uint8Array) => versionName([m[9] ?? 0, m[10] ?? 0]) ?? `version ${hx(m[9] ?? 0)} ${hx(m[10] ?? 0)} (unknown)`;
+/** The stock dumps and their requests, in words; a long job's programs as one counting line. */
+function dump(dir: "in" | "out", m: Uint8Array, bulk: string | null): Meaning | null {
+  const type = m[7] ?? -1, c = m[8] ?? 0;
+  const g = bulk && (type === 0x41 || type === DUMP.program) ? { group: bulk } : {};
+  switch (type) {
+    case DUMP.askSound: return { text: "ask for the current sound (stock dump request)" };
+    case DUMP.askGlobals: return { text: "ask for the global settings (stock dump request)" };
+    case 0x41: return { text: `ask for program ${c ? prog(m) : `${m[12]} of the selected bank`} (stock dump request)`, ...g };
+    case 0x42: return { text: `ask for programs ${prog(m)} and ${prog(m) + 1} (stock dump request)` };
+    case DUMP.sound:
+      if (m.length !== 142) return { text: `a current sound of ${m.length} bytes, not 142: cut short or damaged`, hidden: 13 };
+      return { text: dir === "out" ? `make this the current sound (heard at once, not stored), ${verWords(m)}` : `the current sound, ${m.length} bytes, ${verWords(m)}`, hidden: 13 };
+    case DUMP.globals: return { text: m.length === 270 ? `the global settings, ${m.length} bytes` : `global settings of ${m.length} bytes, not 270: cut short or damaged`, hidden: 13 };
+    case DUMP.program:
+      if (m.length !== 142) return { text: `a program of ${m.length} bytes, not 142: cut short or damaged`, hidden: 13, ...g };
+      if (dir === "in") return { text: `program ${prog(m)} from the unit's memory, ${m.length} bytes`, hidden: 13, ...g };
+      return { text: c === 1 ? `store as program ${prog(m)}: writes the unit's memory` : `a program dump with control 0 (not stored into a set slot)`, hidden: 13, ...g };
+    case DUMP.pair:
+      if (m.length !== 270) return { text: `a program pair of ${m.length} bytes, not 270: cut short or damaged`, hidden: 13 };
+      return { text: dir === "out" && c === 1 ? `store as programs ${prog(m)} and ${prog(m) + 1}: writes the unit's memory` : `programs ${prog(m)} and ${prog(m) + 1}, ${m.length} bytes`, hidden: 13 };
+    default: return null;
+  }
+}
+
+function words(_echo: () => boolean, bulk: () => string | null): Describe {
   const nrpnAt: Record<string, number | null> = { in: null, out: null };
   let blocks = 0;
   return (dir, m) => {
@@ -117,11 +144,8 @@ function words(_echo: () => boolean): Describe {
       if (!HEAD.every((h, i) => m[i] === h)) return { text: `SysEx, maker ${hx(m[1] ?? 0)}, ${m.length} bytes (unknown)`, hidden: 8 };
       const type = m[7] ?? -1;
       if (type === MON) return monitor(dir, m);
-      if (type === DUMP.askSound) return { text: "ask for the current sound (stock dump request)" };
-      if (type === DUMP.askGlobals) return { text: "ask for the global settings (stock dump request)" };
-      if (type === DUMP.sound) return { text: `the current sound, ${m.length} bytes`, hidden: 13 };
-      if (type === DUMP.globals) return { text: `the global settings, ${m.length} bytes`, hidden: 13 };
-      if (type === DUMP.program || type === DUMP.pair) return { text: `a stored program dump, ${m.length} bytes`, hidden: 13 };
+      const d = dump(dir, m, bulk());
+      if (d) return d;
       if (type === 0x7f) {
         blocks = u7(m, 13, 2) + 2;
         return { text: `firmware block 1 of ${blocks} (start, version ${hx(m[9] ?? 0)} ${hx(m[10] ?? 0)}), ${m.length} bytes`, group: GROUPS.firmware, hidden: 13 };

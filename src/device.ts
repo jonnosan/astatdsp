@@ -233,3 +233,98 @@ export const stockRequest = () => request(OP.stockDsp);
 export const DSP_TIMEOUT_MS = 6000;
 
 export const TIMEOUT_MS = 1000; // a DIN cable: a panel reply is about 72 bytes, 23 ms at 31,250 baud; generous for interfaces
+
+// ---- programs: the stock OS's own dumps and requests (2.1.02 and ours alike)
+
+/** The A-Station's banks: 100-199 and 200-299 hold the factory sounds, 300-399 and 400-499 the owner's. The page stores only
+ *  into the owner's banks, however it is asked. */
+export const USER_FROM = 300;
+export const PROGRAM_LEN = 128;
+export type Version = readonly [number, number];
+export class StoreRefused extends Error {
+  constructor(msg: string) {
+    super(msg);
+    this.name = "StoreRefused";
+  }
+}
+const isProgram = (n: number) => Number.isInteger(n) && n >= 100 && n <= 499;
+export const bankOf = (n: number) => Math.floor(n / 100);
+const block = (data: ArrayLike<number>) => {
+  if (data.length !== PROGRAM_LEN || Array.from(data).some((x) => !(x >= 0 && x <= 0x7f))) throw new MonError("a program is 128 bytes of 0 to 127");
+  return Array.from(data);
+};
+const dumpHead = (type: number, control: number, v: Version, bank: number, program: number) => [...HEAD, CH7F, type, control, v[0], v[1], bank, program];
+/** Request 41 for program 100-499. Control 1: the bank byte counts (with 0 the unit would use its selected bank); the reply
+ *  copies the control byte. */
+export function programRequest(n: number, v: Version): Uint8Array {
+  if (!isProgram(n)) throw new MonError("programs are 100 to 499");
+  return Uint8Array.from([...dumpHead(0x41, 1, v, bankOf(n), n % 100), 0xf7]);
+}
+/** Type 00: make 128 bytes the current sound. Not stored: a program change or switching off undoes it. */
+export function soundMessage(data: ArrayLike<number>, v: Version): Uint8Array {
+  return Uint8Array.from([...dumpHead(DUMP.sound, 0, v, 0, 0), ...block(data), 0xf7]);
+}
+/** Type 01 with control 1: store 128 bytes as program 300-499 (it writes the unit's memory). A factory slot (100-299) is
+ *  refused here, whatever asks for it. */
+export function storeMessage(n: number, data: ArrayLike<number>, v: Version): Uint8Array {
+  if (!isProgram(n)) throw new StoreRefused("Programs are 100 to 499.");
+  if (n < USER_FROM) throw new StoreRefused(`Program ${n} is in a factory bank (100 to 299): this page never stores there. Choose 300 to 499.`);
+  return Uint8Array.from([...dumpHead(DUMP.program, 1, v, bankOf(n), n % 100), ...block(data), 0xf7]);
+}
+/** Type 01 with control 0, for a file: what the unit sends for one program, with nothing that would make another program
+ *  store it into a set slot. */
+export function programFileMessage(n: number, data: ArrayLike<number>, v: Version): Uint8Array {
+  if (!isProgram(n)) throw new MonError("programs are 100 to 499");
+  return Uint8Array.from([...dumpHead(DUMP.program, 0, v, bankOf(n), n % 100), ...block(data), 0xf7]);
+}
+/** Choosing program 100-499 on the unit: CC 32 = the bank (1-4), then program change 0-99, on its Rx channel. */
+export function programChange(ch: number, n: number): [Uint8Array, Uint8Array] {
+  if (!isProgram(n)) throw new RangeError("programs are 100 to 499");
+  return [cc(ch, 32, bankOf(n)), Uint8Array.from([0xc0 | (ch - 1), n % 100])];
+}
+
+/** A dump as the unit sends it, taken apart. `program` is 100-499 for types 01 and 02 (02: the first, even one), else null. */
+export interface Dump {
+  type: 0 | 1 | 2 | 3;
+  control: number;
+  version: [number, number];
+  program: number | null;
+  /** 128 bytes (00, 01), 256 (02: two programs; 03: the globals) */
+  data: Uint8Array;
+}
+const DUMP_LEN: Record<number, number> = { 0: 142, 1: 142, 2: 270, 3: 270 };
+/** A whole A-Station dump, or what is wrong with it in words, or null when it is not an A-Station dump at all. */
+export function readDump(m: Uint8Array): Dump | string | null {
+  if (m.length < 9 || m[0] !== 0xf0 || !HEAD.every((b, i) => m[i] === b)) return null;
+  const type = m[7] ?? -1;
+  const want = DUMP_LEN[type];
+  if (want === undefined) return null;
+  if (m[m.length - 1] !== 0xf7) return `a ${DUMP_NAMES[type]} that doesn't end (no F7)`;
+  if (m.length !== want) return `a ${DUMP_NAMES[type]} of ${m.length} bytes, not ${want}: cut short or damaged`;
+  if (m.subarray(1, -1).some((x) => x > 0x7f)) return `a ${DUMP_NAMES[type]} with a byte over 127 inside: damaged`;
+  const bank = m[11] ?? 0, p = m[12] ?? 0;
+  let program: number | null = null;
+  if (type === 1 || type === 2) {
+    if (!(bank >= 1 && bank <= 4 && p <= 99)) return `a ${DUMP_NAMES[type]} for bank ${bank}, program ${p}: no such program`;
+    if (type === 2 && p % 2) return "a program pair that starts on an odd program";
+    program = bank * 100 + p;
+  }
+  return { type: type as Dump["type"], control: m[8] ?? 0, version: [m[9] ?? 0, m[10] ?? 0], program, data: m.slice(13, -1) };
+}
+export const DUMP_NAMES: Record<number, string> = { 0: "current sound", 1: "program", 2: "program pair", 3: "global settings dump" };
+
+/** The versions a dump may carry: Novation's 1.0.x (08 xx) and 2.1.02 (11 02), and ours (18 01 to 18 05). */
+export function versionName(v: Version): string | null {
+  if (v[0] === 0x08 && v[1] <= 99) return `OS 1.0.${String(v[1]).padStart(2, "0")}`;
+  if (v[0] === 0x11 && v[1] === 0x02) return "OS 2.1.02";
+  return buildOf(v)?.name ?? null;
+}
+/** The unit clears program byte 43 (filter overdrive) of a sound whose version bytes are 08 07 or lower, as it takes it
+ *  (gear/a-station.md, "Program conversion"). What a stored or auditioned sound should read back as. */
+export function afterTaking(data: Uint8Array, v: Version): Uint8Array {
+  const d = data.slice();
+  if ((v[0] << 8) + v[1] <= 0x0807) d[43] = 0;
+  return d;
+}
+/** The bytes that differ, by place. */
+export const differ = (a: ArrayLike<number>, b: ArrayLike<number>) => Array.from({ length: Math.max(a.length, b.length) }, (_, i) => i).filter((i) => a[i] !== b[i]);
