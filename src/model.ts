@@ -484,9 +484,24 @@ export class Model {
       await s.run(async () => 0);
       this.fw = { ...this.fw, busy: "", result: versionWords(this.version) };
     } catch (e) {
-      this.fw = { ...this.fw, busy: "", result: e instanceof NoAnswer ? "no answer" : String(e) };
+      let result = e instanceof NoAnswer ? "no answer" : String(e);
+      // after going back the monitor is meant to be silent: Novation's own globals request says whether its OS runs
+      if (result === "no answer" && this.fw.file?.stock) result = (await this.stockVersion(s)) ?? "no answer";
+      this.fw = { ...this.fw, busy: "", result };
     }
     this.tell();
+  }
+  /** Novation's OS: its globals dump carries its version (bytes 9-10 of the message). "stock 11 02", or null. */
+  private stockVersion(s: NonNullable<Model["session"]>): Promise<string | null> {
+    return new Promise((ok) => {
+      const t = setTimeout(() => (off(), ok(null)), 3000);
+      const off = s.port.listen((m) => {
+        if (!dumpData(m, DUMP.globals)) return;
+        clearTimeout(t); off();
+        ok(`stock ${(m[9] ?? 0).toString(16).padStart(2, "0")} ${(m[10] ?? 0).toString(16).padStart(2, "0")}`);
+      });
+      s.port.send(dumpRequest(DUMP.askGlobals, [0x11, 0x02]));
+    });
   }
   /** B3: a stock dump to a file. Works on the stock OS too: the owner asks for it. */
   async backup(what: "sound" | "globals"): Promise<Uint8Array | null> {

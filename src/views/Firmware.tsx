@@ -201,7 +201,9 @@ function Restart({ m }: { m: Model }) {
 }
 
 function Check({ m }: { m: Model }) {
-  const r = m.fw.result, ok = m.version?.[0] === 0x18 && m.version[1] === 0x05;
+  // the send's own outcome ("sent", "stopped", "failed") shares the field: only a check's answer is judged here
+  const r = ["sent", "stopped", "failed"].includes(m.fw.result) ? "" : m.fw.result;
+  const ok = m.version?.[0] === 0x18 && m.version[1] === 0x05, back = !!m.fw.file?.stock;
   return (
     <>
       <h3>Check it took <Untested id="check" risk /></h3>
@@ -210,7 +212,15 @@ function Check({ m }: { m: Model }) {
       <Ports m={m} />
       <p><button class="btn main" id="ask-unit" disabled={m.fw.busy === "asking" || !m.session} onClick={() => void m.check()}>Ask the unit</button></p>
       {m.fw.busy === "asking" && <p role="status">Asking…</p>}
-      {r && (ok ? (
+      {r && back ? (r === "stock 11 02" ? (
+        <p class="ok" id="fw-result"><b>Back on Novation's OS 2.1.02.</b> The page's own questions go unanswered, as they should, and Novation's globals request answers with version 11 02. The unit shows <b>21</b> when it starts.</p>
+      ) : r.startsWith("stock ") ? (
+        <p class="bad" id="fw-result">Novation's OS answers, but as {r.slice(6)}, not 11 02.</p>
+      ) : ok || r.startsWith("OS 3") ? (
+        <p class="bad" id="fw-result">The unit still answers as {r}: Novation's file didn't go in. Go back to step 5.</p>
+      ) : (
+        <p class="bad" id="fw-result"><b>No answer at all.</b> Novation's OS answers its globals request even when the page's own questions go unanswered: check the cable from the unit's MIDI OUT to your interface's IN, and the input port above.</p>
+      )) : r && (ok ? (
         <p class="ok" id="fw-result"><b>Installed.</b> The unit answers as {versionWords(m.version)}. <Go m={m} to="Play">Play it</Go>, with the volume down first.</p>
       ) : r === "no answer" ? (
         <div class="bad" id="fw-result"><p><b>Not answering.</b> Either the update didn't go in (the unit still runs Novation's OS, which ignores the page), or the page can't hear it.</p>
