@@ -99,6 +99,8 @@ export function dspRefusal(op: number, code: number): string {
   }
 }
 const DSP_KEY = "astatdsp:dsp-job";
+/** Voices on a unit that doesn't answer the page: Novation's OS never does. */
+export const NEEDS_3005 = "Needs OS 3.0.05: see the Firmware tab. The unit doesn't answer this page's questions, as with Novation's OS.";
 export const DSP_SAFE = "The unit is safe: nothing is written to its flash. A power cycle, or \"Back to the stock sound\", brings the stock sound back.";
 class DspStop extends Error {
   constructor(readonly op: number, readonly code: number | null, msg: string) {
@@ -143,7 +145,7 @@ export class Model {
   velocity = 100;
   notes = new Set<number>();
   message = "";
-  fw: { step: FwStep; file: FwFile | null; busy: string; error: string; done: number; total: number; msLeft: number; result: string } = { step: "for-me", file: null, busy: "", error: "", done: 0, total: 0, msLeft: 0, result: "" };
+  fw: { step: FwStep; file: FwFile | null; busy: string; error: string; done: number; total: number; msLeft: number; result: string; refused: { name: string; stock: boolean } | null } = { step: "for-me", file: null, busy: "", error: "", done: 0, total: 0, msLeft: 0, result: "", refused: null };
   dsp: DspJob = { running: "unknown", busy: "", step: "", done: 0, total: 0, error: "", safe: false, result: "" };
   /** a DSP load broke off in this browser before (the tab closed during it): said once at the next connection */
   dspBrokeOff = readBrokeOff();
@@ -482,7 +484,11 @@ export class Model {
   }
   /** B4: the owner's astat2102.syx made into ours, or (going back) checked and sent as it is. Errors are the maker's words. */
   async chooseFile(name: string, bytes: Uint8Array, stock: boolean) {
-    this.fw = { ...this.fw, busy: "Checking the file…", error: "", file: null };
+    // a new file: the last send's count is not this file's
+    const fresh = { error: "", file: null, done: 0, total: 0, msLeft: 0, result: "", refused: null };
+    // the demo unit takes only its own made-up file: said as the file is chosen, and nothing is made from it
+    if (this.mode === "demo") return ((this.fw = { ...this.fw, ...fresh, busy: "", refused: { name, stock } }), this.tell());
+    this.fw = { ...this.fw, ...fresh, busy: "Checking the file…" };
     this.tell();
     try {
       let syx: Uint8Array, sha: string, chosenSha: string;
@@ -503,7 +509,7 @@ export class Model {
   chooseDemoFile(stock: boolean) {
     const syx = demoFile(stock ? VERSION.stock : VERSION["3.0.05"]);
     void sha256(syx).then((sha) => {
-      this.fw = { ...this.fw, error: "", file: { name: stock ? "demo astat2102.syx" : "demo astat3005.syx", syx, sha, chosenSha: sha, messages: messagesOf(syx).length, stock, demo: true, version: fileVersion(syx) } };
+      this.fw = { ...this.fw, error: "", done: 0, total: 0, msLeft: 0, result: "", refused: null, file: { name: stock ? "demo astat2102.syx" : "demo astat3005.syx", syx, sha, chosenSha: sha, messages: messagesOf(syx).length, stock, demo: true, version: fileVersion(syx) } };
       this.tell();
     });
   }
@@ -511,8 +517,9 @@ export class Model {
   async sendFile() {
     const f = this.fw.file, s = this.session;
     if (!f || !s) return;
-    if (f.demo && this.mode !== "demo") return this.fwFail("That is the demo unit's made-up file. It is never sent to a real unit: choose your own file in step 4.");
-    if (!f.demo && this.mode === "demo") return this.fwFail("The demo unit takes only its own made-up file: use the button in step 4.");
+    const where = f.stock ? "Going back" : "step 4";
+    if (f.demo && this.mode !== "demo") return this.fwFail(`That is the demo unit's made-up file. It is never sent to a real unit: choose your own file in ${where}.`);
+    if (!f.demo && this.mode === "demo") return this.fwFail(`The demo unit takes only its own made-up file: "Use the demo unit's made-up file" in ${where}.`);
     if (this.mode === "unit" && this.ports?.link !== "open") return this.fwFail("Choose the MIDI ports first (at the top of the page), with the unit showing SE nd.");
     const other = s.busy.count > (this.quietEnd ? 1 : 0) ? (s.busy.holds("job") ?? "Another tab of this page is using the unit: close it first.") : null;
     if (other) return this.fwFail(other);
@@ -596,7 +603,7 @@ export class Model {
   /** Why the Voices tab can't load or go back just now, or "". W12: only OS 3.0.05 has the staging op. */
   get dspWhy(): string {
     if (this.mode === "none") return "Connect a unit or start the demo unit first.";
-    if (!this.linked) return this.build === null && this.version ? "This build of the firmware isn't one the page knows, so it offers nothing here." : "The unit doesn't answer yet.";
+    if (!this.linked) return this.build === null && this.version ? "This build of the firmware isn't one the page knows, so it offers nothing here." : this.session?.status.phase === "checking" ? "Asking the unit…" : NEEDS_3005;
     if (!this.build?.staging) return `${this.build?.name ?? "This build"} can't take a DSP program from this page: that needs OS 3.0.05 (its staging op). Put 3.0.05 on it on the Firmware tab.`;
     if (this.dsp.busy) return "";
     return this.session?.busy.holds("controls") ?? "";

@@ -41,6 +41,8 @@ footer.links,.foot{padding:10px 16px}footer.links{border-top:1px solid var(--lin
 .help h2{margin-top:18px}
 /* the panel */
 .facewrap{overflow-x:auto;padding:0 16px;max-width:1700px;margin:0 auto}
+.facehint{display:none;margin:0 16px 4px}
+@media (max-width:1332px){.facehint{display:block}}
 svg.face{display:block;width:100%;min-width:1300px;border-radius:8px;user-select:none}
 svg.face.unlinked .control{opacity:.85}
 svg.face .print{pointer-events:none;font-family:system-ui,sans-serif}

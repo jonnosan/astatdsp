@@ -36,7 +36,7 @@ export function HelpView({ m }: { m: Model }) {
         <li><b>Save to files:</b> the current sound, one program, a bank, or all 400. The unit is only read.</li>
         <li><b>Try a file:</b> it becomes the sound you hear, not stored; choosing a program or switching off undoes it.</li>
         <li><b>Store a file:</b> only into 300 to 499, after asking, with memory protect off. The page reads what is in that slot and saves it to a file first (you can switch that off for a single program; never for a bank), then reads the slot back to check it.</li>
-        <li><b>Memory protect</b> is a setting of the unit. To turn it off: MODE SELECT until the UTILITY light is lit, press +, then MODE SELECT back to PROGRAM (leaving the mode keeps it).</li>
+        <li><b>Memory protect</b> is a setting of the unit. To turn it off: SELECT (mode) until the UTILITY light is lit, press +, then SELECT (mode) back to PROGRAM (leaving the mode keeps it).</li>
         <li><b>Voices (DSP):</b> load brass1, play it from the Play tab or the unit, and "Back to the stock sound". Only OS 3.0.05 can do it.</li>
       </ul>
 
@@ -58,7 +58,7 @@ export function HelpView({ m }: { m: Model }) {
         <tr><td>"no answer" at the top, but the Sounds tab works</td><td>The unit still has Novation's firmware (it shows <b>21</b> at switch-on): it ignores the page's own questions. Everything on the Sounds tab works; for the rest, <Go m={m} to="Firmware">put OS 3.0.05 on it</Go>.</td></tr>
         <tr><td>"no answer", and Sounds says no answer too</td><td>The cables: both are needed, the right way round (OUT to IN). Then the ports chosen at the top. Then another program (a DAW, a librarian) holding the port: close it and choose the port again. The unit must be running normally, not showing <b>nu oS</b> or <b>SE nd</b>.</td></tr>
         <tr><td>A reply "cut short or damaged"</td><td>Some interfaces and hubs drop long messages. Try again; then another interface or a direct cable.</td></tr>
-        <tr><td>"Memory protect is on"</td><td>MODE SELECT until UTILITY is lit, press +, MODE SELECT back to PROGRAM; then Store again.</td></tr>
+        <tr><td>"Memory protect is on"</td><td>SELECT (mode) until UTILITY is lit, press +, SELECT (mode) back to PROGRAM; then Store again.</td></tr>
         <tr><td>A store "read back different"</td><td>The unit took the message but didn't keep it, most often because of memory protect. The backup file has what was there before.</td></tr>
         <tr><td>A store "broke off" or stopped part way</td><td>The message says which programs are the file's now, which one may have been written, and which backup file holds what was there. Read that program to see what it holds; to put the old sound back, choose the backup file and store it.</td></tr>
         <tr><td>"Another tab of this page is using the unit"</td><td>Close the other tab: one tab drives a unit at a time.</td></tr>

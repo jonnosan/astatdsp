@@ -13,7 +13,7 @@
  *    protect on, and not with control 0, as on our unit), with byte 43 cleared for a sound of OS 1.0.07 or older. Its 400
  *    programs are made-up sounds of ours (FLAVOUR below), not Novation's factory sounds. Faults: memory protect, and the next
  *    reply cut short;
- *  - the panel: the display and its dots, the five mode lights and FUNCTION, MODE stepping through the modes as the unit does
+ *  - the panel: the display and its dots, the five mode lights and FUNCTION, SELECT (mode) stepping through the modes as the unit does
  *    (Program, Save, Utility, MIDI Tx channel, MIDI Rx channel), + and − and the number keys picking programs, AUDITION
  *    sounding a note while held. Keypad menus (FUNCTION on shift) are not modelled;
  *  - the knobs, from the page (op 08) or "by hand" (the demo box): each move sends its CC on the Tx channel, as the unit does;
@@ -37,9 +37,11 @@ export type DspState = "stock" | "ours" | "open" | "dead";
 export type Firmware = "3.0.05" | "3.0.04" | "3.0.03" | "stock";
 export const VERSION: Record<Firmware, [number, number]> = { "3.0.05": [0x18, 0x05], "3.0.04": [0x18, 0x04], "3.0.03": [0x18, 0x03], stock: [0x11, 0x02] };
 const FIRMWARE_OF = new Map(Object.entries(VERSION).map(([k, v]) => [`${v[0]} ${v[1]}`, k as Firmware]));
-/** The boot loader (MODE held at power-on): what its display shows. "nu" = nu oS, waiting for AUDITION; "send" = SE nd; a
+/** The boot loader (SELECT (mode) held at power-on): what its display shows. "nu" = nu oS, waiting for AUDITION; "send" = SE nd; a
  *  number = percent received; "done" = tn oF; "pa"/"cs" = PA ER / CS ER, stopped until power-off with nothing written. */
 export type Boot = null | "nu" | "send" | number | "done" | "pa" | "cs";
+/** How long the OS number shows at switch-on, in the unit's own time (ms). */
+export const SHOW_VERSION_MS = 500;
 export const MODES = ["PROGRAM", "MIDI RX CH", "MIDI TX CH", "UTILITY", "SAVE"] as const;
 const STAGING = { from: 0xb400, to: 0xde00 }; // 3.0.05: 0xB400 to 0xDDFF (.ops5 at 0xDE00)
 /** brass1 open on the DSP: three saws, the 24 dB filter, no noise or ring mod; everything else as the panel has it. */
@@ -112,6 +114,8 @@ export class DemoUnit extends Simulator implements Patch {
   private watchers = new Set<() => void>();
   private nrpnNumber: number | null = null;
   private ms = 0;
+  /** at switch-on the display shows the OS's first digits (21 or 30) for about half a second, then the program */
+  private versionUntil = -1;
   private notes = new Set<number>();
 
   constructor(firmware: Firmware = "3.0.05") {
@@ -167,6 +171,7 @@ export class DemoUnit extends Simulator implements Patch {
     this.boot = null;
     this.update = null;
     this.on = true;
+    this.versionUntil = this.ms + SHOW_VERSION_MS;
     this.faults.silent = false;
     this.mode = 0;
     this.typed = null;
@@ -200,7 +205,7 @@ export class DemoUnit extends Simulator implements Patch {
     this.tell();
   }
 
-  /** Power on with MODE held: the boot loader shows "nu oS" and waits for AUDITION. Nothing of the OS runs. */
+  /** Power on with SELECT (mode) held: the boot loader shows "nu oS" and waits for AUDITION. Nothing of the OS runs. */
   switchOnHoldingMode() {
     this.switchOff();
     this.dspReset();
@@ -208,7 +213,7 @@ export class DemoUnit extends Simulator implements Patch {
     this.faults.silent = false;
     this.boot = "nu";
     this.update = null;
-    this.note("switched on with MODE held: nu oS");
+    this.note("switched on with SELECT (mode) held: nu oS");
     this.tell();
   }
   /** AUDITION pressed by hand: in the boot loader it moves "nu oS" on to "SE nd". */
@@ -289,6 +294,7 @@ export class DemoUnit extends Simulator implements Patch {
   // ---- the panel
   private display(): [number, number] {
     const two = (n: number) => String(n % 100).padStart(2, "0");
+    if (this.ms < this.versionUntil) return segmentsOf(this.firmware === "stock" ? "21" : "30");
     let [a, b] = segmentsOf(this.mode === 1 ? two(this.rx) : this.mode === 2 ? two(this.tx) : this.mode === 4 ? two(this.saveTo) : this.typed !== null ? `${this.typed}-` : two(this.program));
     if (this.mode === 0 && this.edited) a |= 0x80;
     if (this.mode === 4) b |= 0x80;

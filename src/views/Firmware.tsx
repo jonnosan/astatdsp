@@ -1,13 +1,18 @@
-/** W3 and W4: from a stock A-Station to OS 3.0.05 and back, every step a browser can do done here (web-editor B1 to B8). Every
- *  install, going-back and recovery step is labelled UNTESTED ON A UNIT until the round trip has been made from the public page
- *  (rules R1 to R5). The demo unit plays every step, a lost block included. */
+/** W3 and W4: from a stock A-Station to OS 3.0.05 and back, every step a browser can do done here (web-editor B1 to B8). A step is
+ *  labelled UNTESTED ON A UNIT until it was done through this page on a real unit (tried.ts; Risks says the same from it). The
+ *  demo unit plays every step, a lost block included, and takes only its own made-up file. */
 import { useState } from "preact/hooks";
 import { PortPicker } from "../../kit/src/view/PortPicker.js";
 import { RESULT_SHA256, STOCK_SHA256 } from "../fwbridge.js";
-import { FW_STEPS, type FwStep, type Model, versionWords } from "../model.js";
-import { BugReport, Go, Save, Untested, short } from "./bits.js";
+import { FIRMWARE_GAP_MS, FW_STEPS, type FwStep, type Model, versionWords } from "../model.js";
+import { fwParts } from "../tried.js";
+import { BugReport, Go, Out, Save, Untested, short } from "./bits.js";
+import { NOVATION_DOWNLOADS } from "./Help.js";
 
 export const NOVATION_ZIP = "https://fael-downloads-prod.focusrite.com/customer/prod/s3fs-public/novation/downloads/10671/a-station-os2.zip";
+
+/** After the check, the first use: the Play tab. */
+export const PLAY_IT = "Play it: volume down, then a note (Z to M)";
 
 export function FirmwareView({ m }: { m: Model }) {
   const step = m.fw.step;
@@ -24,13 +29,14 @@ export function FirmwareView({ m }: { m: Model }) {
       {m.isQuiet && <p class="note" id="quiet">While the unit may be in update mode the page sends nothing by itself, not even its regular check: only the file, when you press Send, and a single question when you press Check in step 8.</p>}
       <div class="card fwstep" id={`step-${step}`}><Step m={m} step={step} /></div>
       {m.fw.error && <p class="bad" role="alert" id="fw-error">{m.fw.error}</p>}
-      {next && step !== "trouble" && step !== "back" && <p><button class="btn main" id="fw-next" disabled={!!m.fw.busy} onClick={() => m.fwGo(next)}>Next: {FW_STEPS[i + 1]?.[1]}</button></p>}
+      {step === "check" ? <p><button class="btn main" id="fw-next" disabled={!!m.fw.busy} onClick={() => m.go("Play")}>Next: {PLAY_IT}</button></p>
+        : next && step !== "trouble" && step !== "back" && <p><button class="btn main" id="fw-next" disabled={!!m.fw.busy} onClick={() => m.fwGo(next)}>Next: {FW_STEPS[i + 1]?.[1]}</button></p>}
     </>
   );
 }
 
 function Ports({ m }: { m: Model }) {
-  if (m.mode === "demo") return <p class="dim">The demo unit is connected. Its buttons (power, MODE, AUDITION) are in the demo box at the top.</p>;
+  if (m.mode === "demo") return <p class="dim">The demo unit is connected. Its buttons (power, SELECT (mode), AUDITION) are in the demo box at the top.</p>;
   if (m.ports) return <PortPicker ports={m.ports} />;
   return <p><button class="btn" id="fw-connect" onClick={() => void m.connect()}>Choose the MIDI ports…</button> <span class="dim">or try every step first on the <a href="#" onClick={(e) => (e.preventDefault(), m.startDemo("stock"), m.fwGo(m.fw.step))}>demo unit, as a stock unit</a>.</span></p>;
 }
@@ -73,14 +79,15 @@ function Risks() {
     <>
       <h3>Risks, plainly, and the way back <Untested id="back" risk /></h3>
       <ul>
-        <li><b>The unit's update mode can't be harmed by this.</b> It is in the unit's own start-up code, which an update never writes. Holding MODE while switching on always reaches it, so you can always send a file again.</li>
+        <li><b>The unit's update mode can't be harmed by this.</b> It is in the unit's own start-up code, which an update never writes. Holding SELECT (mode) while switching on always reaches it, so you can always send a file again.</li>
         <li><b>A send that stops part-way changes nothing.</b> The unit keeps everything it receives in memory and writes it only after the whole file has passed its checks. If the cable is pulled, the tab closed or the power cut during the send, switch it off, and start again from update mode.</li>
         <li>The factory OS the unit left the factory with is kept apart and never written by an update.</li>
         <li><b>Don't switch it off while it writes</b>: the few seconds after the send, until the display shows <b>tn oF</b>.</li>
         <li>The way back is Novation's own file, sent the same way ("Going back").</li>
         <li>Nothing here needs the case opened.</li>
       </ul>
-      <p class="warn">This is unofficial firmware, not made or endorsed by Novation. It has been put on our own A-Station with our own tools, but <b>not yet by this page</b>: every install step here is untested on a unit, and you use it at your own risk.</p>
+      <p class="warn" id="risks-tried">This is unofficial firmware, not made or endorsed by Novation, and you use it at your own risk. Done through this page on our own A-Station: {fwParts("unit")}.
+        {fwParts("untested") && <> <b>Not yet tried on a unit</b>: {fwParts("untested")}.</>} Help's "What was tried on a unit" says how.</p>
     </>
   );
 }
@@ -106,26 +113,31 @@ function Backup({ m }: { m: Model }) {
         <button class="btn" id="backup-sound" disabled={!m.session || !!busy} onClick={() => void get("sound")}>{busy === "sound" ? "Asking…" : "Read the current sound"}</button>
         <Save data={files.sound} name="a-station-sound.syx" id="save-sound">Save a-station-sound.syx</Save>
       </p>
-      <p class="dim">These are the unit's own dumps (142 and 270 bytes); any SysEx librarian can send them back.</p>
+      <p class="dim">These are the unit's own dumps (270 and 142 bytes); any SysEx librarian can send them back.</p>
     </>
   );
 }
 
 function File({ m, stock }: { m: Model; stock: boolean }) {
   const f = m.fw.file && m.fw.file.stock === stock ? m.fw.file : null;
+  const demo = m.mode === "demo", refused = m.fw.refused?.stock === stock ? m.fw.refused : null;
+  // a file made before the demo unit was started, or the demo's file with a real unit connected: never sent
+  const wrong = f && f.demo !== demo;
   return (
     <>
       <h3>{stock ? "Novation's file, unchanged" : "Make the file"}</h3>
       <ol>
-        <li>Download Novation's <a href={NOVATION_ZIP} rel="noopener noreferrer">a-station-os2.zip</a> (from Novation's downloads for its legacy Station synths).</li>
+        <li>Download Novation's <a href={NOVATION_ZIP} rel="noopener noreferrer">a-station-os2.zip</a> (the link starts a 3 MB download at once), from <Out href={NOVATION_DOWNLOADS}>Novation's downloads for its legacy Station synths</Out>.</li>
         <li>Take <b>astat2102.syx</b> out of it. <b>Mac:</b> double-click the zip in Downloads; Finder makes a folder beside it with the file inside. <b>Windows:</b> right-click the zip, Extract All…, then open the folder it makes.</li>
         <li>Choose that file here: <label class="btn"><input type="file" id={stock ? "stock-file" : "fw-file"} accept=".syx" class="hidden" disabled={!!m.fw.busy} onChange={(e) => {
           const file = e.currentTarget.files?.[0];
           if (file) void file.arrayBuffer().then((b) => m.chooseFile(file.name, new Uint8Array(b), stock));
           e.currentTarget.value = "";
-        }} />Choose astat2102.syx…</label></li>
+        }} />Choose astat2102.syx…</label>{demo && <span class="dim"> (with your own unit connected; the demo unit takes only its own file, below)</span>}</li>
       </ol>
-      {m.mode === "demo" && <p><button class="btn" id={stock ? "demo-stock-file" : "demo-file"} onClick={() => m.chooseDemoFile(stock)}>Use the demo unit's made-up file</button> <span class="dim">(for the demo unit only; the page never sends it to a real unit)</span></p>}
+      {demo && <p><button class={`btn${f?.demo ? "" : " main"}`} id={stock ? "demo-stock-file" : "demo-file"} onClick={() => m.chooseDemoFile(stock)}>Use the demo unit's made-up file</button> <span class="dim">(for the demo unit only; the page never sends it to a real unit)</span></p>}
+      {refused && <p class="bad" role="alert" id={stock ? "stock-refused" : "fw-refused"}>The demo unit takes only its own made-up file, so the page didn't take {refused.name}: press "Use the demo unit's made-up file" just above. With your own unit connected, this is the file to choose.</p>}
+      {wrong && <p class="bad" role="alert" id={stock ? "stock-wrong" : "fw-wrong"}>{f.demo ? "That is the demo unit's made-up file: it is never sent to a real unit. Choose your own astat2102.syx above." : `The demo unit is connected now, and it takes only its own made-up file, not ${f.name}: press "Use the demo unit's made-up file" above.`}</p>}
       <p class="dim">{stock ? <>The page checks it by its SHA-256 ({short(STOCK_SHA256)}) and sends it as it is.</> : <>The page checks your file by its SHA-256 ({short(STOCK_SHA256)}), adds our code to it, and checks the result ({short(RESULT_SHA256)}).</>} <b>Nothing is uploaded</b>: it all happens in this browser.</p>
       {m.fw.busy && m.fw.busy !== "sending" && <p role="status">{m.fw.busy}</p>}
       {f && (
@@ -148,7 +160,7 @@ function Mode({ m }: { m: Model }) {
       <h3>Update mode <Untested id="install" risk /></h3>
       <ol>
         <li>Switch the A-Station off.</li>
-        <li>Hold <b>SELECT</b> (mode) and switch it on. Let go when the display shows <b>nu oS</b> (two words, one after the other).</li>
+        <li>Hold <b>SELECT (mode)</b> and switch it on. Let go when the display shows <b>nu oS</b> (two words, one after the other).</li>
         <li>Press <b>AUDITION</b> (the ♪ key, demo) until it shows <b>SE nd</b>. <b>Without that press it takes nothing</b>: a file sent to <b>nu oS</b> is lost.</li>
         <li>Choose the MIDI port its MIDI IN is on:</li>
       </ol>
@@ -161,16 +173,20 @@ function Mode({ m }: { m: Model }) {
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.round((ms % 60000) / 1000)).padStart(2, "0")}`;
 function Send({ m }: { m: Model }) {
   const f = m.fw.file, fw = m.fw, sending = fw.busy === "sending";
-  const total = f?.messages ?? 145;
+  const total = f?.messages ?? 145, demo = m.mode === "demo";
+  const wrong = !!f && f.demo !== demo;
+  // the send itself: the gaps between the messages
+  const about = (gap: number) => mmss(Math.max(0, total - 1) * gap);
   return (
     <>
       <h3>Send <Untested id="install" risk /></h3>
       {!f ? <p>First make the file: <a href="#" onClick={(e) => (e.preventDefault(), m.fwGo("file"))}>step 4</a>.</p> : (
         <>
-          <p>{f.stock ? `Novation's OS 2.1.02 (${f.name}, unchanged)` : `Our OS 3.0.05, made from your ${f.name}`}: {total} messages, one every {m.gapMs === 500 ? "half second" : `${m.gapMs} ms (the demo unit is quicker)`}, about {mmss(total * m.gapMs)}. The unit shows the percentage received.
+          <p>{f.stock ? `Novation's OS 2.1.02 (${f.name}, unchanged)` : `Our OS 3.0.05, made from your ${f.name}`}: {total} messages{demo ? `. On your unit about ${about(FIRMWARE_GAP_MS)}; the demo is quicker.` : `, one every half second, about ${about(m.gapMs)}.`} The unit shows the percentage received.
             Leave this tab open and in front; the screen is kept awake, and closing the tab asks first.</p>
+          {wrong && <p class="bad" id="send-wrong">{f.demo ? "That is the demo unit's made-up file: it is never sent to a real unit." : "The demo unit takes only its own made-up file."} Choose the file again in <a href="#" onClick={(e) => (e.preventDefault(), m.fwGo(f.stock ? "back" : "file"))}>{f.stock ? "Going back" : "step 4"}</a>.</p>}
           <p class="row">
-            <button class="btn main" id="send-it" disabled={sending || !m.session} onClick={() => void m.sendFile()}>Send it</button>
+            <button class="btn main" id="send-it" disabled={sending || !m.session || wrong} onClick={() => void m.sendFile()}>Send it</button>
             <button class="btn" id="send-stop" disabled={!sending} onClick={() => m.cancelSend()}>Stop</button>
           </p>
           {(sending || fw.done > 0) && (
@@ -193,7 +209,7 @@ function Restart({ m }: { m: Model }) {
       <ol>
         <li>Wait: after the last message the unit writes for a few seconds, then shows <b>tn oF</b>. <b>Don't switch it off before.</b></li>
         <li>If it shows <b>PA ER</b> or <b>CS ER</b> instead, a message went missing or was damaged on the way, and <b>nothing was written</b>: switch it off and go back to step 5.</li>
-        <li>After <b>tn oF</b>: switch it off, and on again normally (no key held). It shows <b>30</b> for a moment, then its program number.</li>
+        <li>After <b>tn oF</b>: switch it off, and on again normally (no key held). It shows <b>{m.fw.file?.stock ? "21" : "30"}</b> for a moment, then its program number.</li>
       </ol>
       <p><button class="btn main" id="fw-back-on" onClick={() => m.fwGo("check")}>It is back on</button></p>
     </>
@@ -207,7 +223,7 @@ function Check({ m }: { m: Model }) {
   return (
     <>
       <h3>Check it took <Untested id="check" risk /></h3>
-      <p>First the unit itself: switched on with key 1 held, its display shows <b>30</b> and then <b>05</b>. Without a key held it shows <b>30</b> and then its program number.</p>
+      <p>First the unit itself: switched on with key 1 held, its display shows <b>{back ? "21" : "30"}</b> and then <b>{back ? "02" : "05"}</b>. Without a key held it shows <b>{back ? "21" : "30"}</b> and then its program number.</p>
       <p>Then the page asks it (the unit's MIDI OUT must go back to your interface's IN):</p>
       <Ports m={m} />
       <p><button class="btn main" id="ask-unit" disabled={m.fw.busy === "asking" || !m.session} onClick={() => void m.check()}>Ask the unit</button></p>
@@ -244,8 +260,9 @@ function Back({ m }: { m: Model }) {
       <h3>Recovery <Untested id="recover" risk /></h3>
       <table><tbody>
         <tr><td>It shows <b>nu oS</b> or <b>SE nd</b> at every start</td><td>An update was begun and not finished: send the file again from step 6.</td></tr>
-        <tr><td>Dark display, or stuck at <b>30</b> or <b>21</b></td><td>Switch off. Hold SELECT and switch on: update mode is always there. Send Novation's file unchanged.</td></tr>
-        <tr><td>Nothing helps</td><td>The unit keeps the OS it left the factory with apart; it can be brought back from the panel (for an A-Station bought new with 1.0.x). Ask us first: <BugReport m={m}>report it</BugReport>.</td></tr>
+        <tr><td>Dark display, or stuck at <b>30</b> or <b>21</b></td><td>Switch off. Hold SELECT (mode) and switch on: update mode is always there. Send Novation's file unchanged.</td></tr>
+        <tr><td>Nothing helps</td><td id="factory-os">The A-Station keeps a copy of the OS it left the factory with, which no update writes, and a key combination at switch-on puts that copy back. On a unit bought new with OS 1.0.x (ours had 1.0.06) the copy is that 1.0.x; we haven't seen what the copy holds on a unit that came with 2.x, so don't count on it there.
+          On any A-Station, whatever it came with, the way back is Novation's own OS 2.1.02 file through the normal update mode: the "Going back" steps above. Before putting the factory copy back, ask us: <BugReport m={m}>report it</BugReport>.</td></tr>
       </tbody></table>
     </>
   );

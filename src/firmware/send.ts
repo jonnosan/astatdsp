@@ -1,7 +1,7 @@
 // Send an OS update file to the A-Station's boot loader: its messages one at a time, a fixed gap apart (0.5 s, as
 // our sender on the studio's unit; Novation's own updater used 250 ms), nothing else. The boot loader writes nothing
 // to flash until the whole file has passed its checks, so a send that stops part-way changes nothing: power off,
-// hold MODE at power-on, and send it all again. After the last message the unit writes for a few seconds (it shows
+// hold SELECT (mode) at power-on, and send it all again. After the last message the unit writes for a few seconds (it shows
 // "tn oF" when done on our unit): it must not be powered off before.
 
 import { messages } from "./osfile";

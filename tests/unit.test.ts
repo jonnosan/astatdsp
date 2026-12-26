@@ -5,7 +5,7 @@ import { BRASS1 } from "../src/dsp/brass1.js";
 import { EXP_ADDR, expTable, stageBlob } from "../src/dsp/blob.js";
 import { demoFile, isDemoFile, messagesOf } from "../src/fwbridge.js";
 import { KNOBS, SWITCHES, factoryName } from "../src/params.js";
-import { DemoUnit } from "../src/unit.js";
+import { DemoUnit, SHOW_VERSION_MS } from "../src/unit.js";
 
 /** Send to the demo unit and run its loop until it has answered. */
 function ask(u: DemoUnit, m: Uint8Array) {
@@ -25,7 +25,19 @@ describe("the demo unit", () => {
     expect(ask(s, request(OP.ping))).toBeNull();
     expect(ask(s, dumpRequest(0x43, [0x11, 0x02]))?.length).toBe(270);
   });
-  it("shows its program, and MODE steps the lights as the unit does", () => {
+  it("shows its OS number for about half a second at switch-on, then the program: 30 on ours, 21 on Novation's", () => {
+    for (const [fw, shows] of [["3.0.05", "30"], ["stock", "21"]] as const) {
+      const u = new DemoUnit(fw);
+      u.switchOff();
+      u.switchOn();
+      expect(u.shown()).toBe(shows);
+      u.step(SHOW_VERSION_MS / 5 - 2);
+      expect(u.shown()).toBe(shows);
+      u.step(2);
+      expect(u.shown()).toBe("67"); // program 167
+    }
+  });
+  it("shows its program, and SELECT (mode) steps the lights as the unit does", () => {
     const u = new DemoUnit();
     const p = parse(ask(u, request(OP.panel)) as Uint8Array);
     expect(p?.op === 7 && p.panel.pbdr & 1).toBe(0); // PROGRAM lit (active low)

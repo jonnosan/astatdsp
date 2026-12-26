@@ -37,6 +37,8 @@ export interface Shown {
   data: Uint8Array;
   version: [number, number];
   at: number;
+  /** a sound tried from a file: the file's name and the OS that made it (not the unit's) */
+  file?: { name: string; version: [number, number] };
 }
 export interface Made {
   name: string;
@@ -327,14 +329,14 @@ export class Sounds {
   }
   /** Try sound `i` of the file as the current sound (type 00): heard at once, not stored. Read back to see that it took. */
   async audition(i: number) {
-    const f = this.file, s = f?.ok ? f.sounds[i] : undefined;
+    const f = this.file, s = f?.ok ? f.sounds[i] : undefined, name = f?.name ?? "";
     if (!s) return;
     await this.hold("trying a sound from the file", false, async () => {
       this.m.session!.port.send(soundMessage(s.data, s.version));
       await this.wait(this.m.mode === "demo" ? 20 : 150);
       const d = await this.readCurrentNow();
       const off = differ(d.data, afterTaking(s.data, s.version));
-      this.shown = { what: "the current sound (from the file, not stored)", program: null, data: d.data, version: d.version, at: Date.now() };
+      this.shown = { what: "the current sound (from the file, not stored)", program: null, data: d.data, version: d.version, at: Date.now(), file: { name, version: s.version } };
       this.m.takeSound(d.data);
       if (off.length) throw new NotTaken(`The unit's current sound differs from the file in ${off.length} byte${off.length === 1 ? "" : "s"} (${off.slice(0, 6).join(", ")}${off.length > 6 ? ", …" : ""}): it may not have taken it.`);
       this.tell({ result: `The unit plays it now (read back: the same). It is not stored: choosing a program or switching off undoes it.` });
@@ -453,5 +455,5 @@ export class Sounds {
   }
 }
 
-export const PROTECT_ON = "Memory protect is on, so the unit would not store anything. To turn it off at the unit: press MODE SELECT until the UTILITY light is lit, press + (the display shows it unprotected), then press MODE SELECT until the PROGRAM light is lit again (leaving the mode keeps the setting). Then store again: the page reads the setting first.";
+export const PROTECT_ON = "Memory protect is on, so the unit would not store anything. To turn it off at the unit: press SELECT (mode) until the UTILITY light is lit, press + (the display shows it unprotected), then press SELECT (mode) until the PROGRAM light is lit again (leaving the mode keeps the setting). Then store again: the page reads the setting first.";
 export { PROGRAM_LEN, GLOBAL };

@@ -208,6 +208,7 @@ describe("the Sounds flow on the demo unit", () => {
     await s.audition(0);
     expect(s.error).toBe("");
     expect(s.result).toMatch(/plays it now \(read back: the same\)/);
+    expect(s.shown?.file).toEqual({ name: "mine.syx", version: V }); // shown as from the file, made by the file's OS
     expect(Array.from(u.programBytes())).toEqual(Array.from(d));
     s.askSlot(0, 250);
     expect(s.ask).toBeNull();

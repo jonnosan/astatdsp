@@ -30,8 +30,14 @@ export const TRIALS = {
   audition: { part: "Trying a sound from a file (not stored)", state: "unit", how: "On our A-Station through this page from its public address, 26 Dec 2026: program 301 from a bank file this page saved, sent as the current sound and read back the same (a reply equal to what was sent, over a port that echoes)" },
   store: { part: "Storing a sound or a bank from a file into 300-499, with the backup first and the read-back", state: "unit", how: "On our A-Station through this page from its public address, 26 Dec 2026: one sound stored into 499 (backed up first, read back the same; a separate read confirmed the bytes), then the backup stored back into 499 the same way (499 as it began); a whole bank too: bank 3 of a file into bank 4 (bank 4 backed up first, 100 read back the same), then bank 4's backup back, checked by a separate read: bank 4 as it began" },
   protect: { part: "Refusing to store while memory protect is on (read from the globals)", state: "unit", how: "On our A-Station through this page from its public address, 26 Dec 2026: protect turned on at the panel: the page read it from the settings and refused before reading or writing anything; off again, read as off" },
-  recover: { part: "Recovery when it doesn't start", state: "untested", how: "Not tried. MODE at power-on reached update mode on our unit every time" },
+  recover: { part: "Recovery when it doesn't start", state: "untested", how: "Not tried. SELECT (mode) at power-on reached update mode on our unit every time" },
 } satisfies Record<string, Trial> as Record<string, Trial>;
 export type TrialId = "connect" | "panel" | "keys" | "knobs" | "ccs" | "fromUnit" | "dumps" | "backup" | "make" | "install" | "check" | "back" | "dspLoad" | "dspBack" | "recover" | "soundRead" | "follow" | "choose" | "programRead" | "audition" | "store" | "protect";
 export const UNTESTED = "UNTESTED ON A UNIT";
 export const labelOf = (id: TrialId): string | null => (TRIALS[id]?.state === "unit" ? null : UNTESTED);
+/** The firmware steps, in their order on the Firmware tab: Risks says from this table which were done on a unit and which not. */
+export const FW_TRIALS: TrialId[] = ["make", "install", "check", "back", "recover"];
+const lower = (t: Trial) => t.part[0]!.toLowerCase() + t.part.slice(1);
+const and = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+/** "making …, sending … and going back …" for the firmware steps in `state`. */
+export const fwParts = (state: TryState) => and(FW_TRIALS.map((id) => TRIALS[id]).filter((t): t is Trial => t?.state === state).map(lower));

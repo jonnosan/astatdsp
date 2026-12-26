@@ -109,7 +109,7 @@ function DemoBox({ m }: { m: Model }) {
         <span class="dim">{u.on && !boot ? `${MODES[u.mode]} light` : ""}</span>
         <button class="btn small" id="demo-off" onClick={() => u.switchOff()}>Switch off</button>
         <button class="btn small" id="demo-on" onClick={() => u.switchOn()}>Switch on</button>
-        <button class="btn small" id="demo-on-mode" onClick={() => u.switchOnHoldingMode()}>Switch on holding SELECT</button>
+        <button class="btn small" id="demo-on-mode" onClick={() => u.switchOnHoldingMode()}>Switch on holding SELECT (mode)</button>
         <button class="btn small" id="demo-audition" onClick={() => u.pressAudition()}>Press AUDITION</button>
         <button class="btn small" id="demo-turn" disabled={!u.on || boot} onClick={() => u.turn("cutoff", (u.get("cc105") + 23) % 128)}>Turn the filter knob</button>
         <label class="small"><input type="checkbox" id="demo-dsp-silent" checked={u.dspSilent} onChange={(e) => ((u.dspSilent = e.currentTarget.checked), m.tell())} /> the DSP won't answer the next load</label>

@@ -69,7 +69,7 @@ function Programs({ m }: { m: Model }) {
   const name = ok ? factoryName(prog) : null;
   return (
     <div class="card" id="programs">
-      <h3>Programs <Untested id="choose" /></h3>
+      <h3>Programs</h3>
       <p>Banks 1 and 2 hold the factory sounds (100 to 299), banks 3 and 4 your own (300 to 499).</p>
       <p class="row">
         <label>Bank <select id="prog-bank" value={bank} onChange={(e) => setBank(Number(e.currentTarget.value))}>{[1, 2, 3, 4].map((b) => <option key={b} value={b}>{b} ({b}00–{b}99{b < 3 ? ", factory" : ", yours"})</option>)}</select></label>
@@ -78,6 +78,7 @@ function Programs({ m }: { m: Model }) {
       </p>
       <p class="row">
         <button class="btn main" id="prog-choose" disabled={off || !ok} onClick={() => void s.choose(prog)}>Choose it on the unit</button>
+        <Untested id="choose" />
         <button class="btn" id="prog-read" disabled={off || !ok} onClick={() => void s.readProgram(prog)}>Read it, without choosing it</button>
         <Untested id="programRead" />
       </p>
@@ -197,7 +198,7 @@ function Shown({ m }: { m: Model }) {
   return (
     <div class="card" id="shown">
       <h2>{sh.what[0]?.toUpperCase()}{sh.what.slice(1)}</h2>
-      <p class="dim small">Read {new Date(sh.at).toLocaleTimeString()}, {versionName(sh.version) ?? "an unknown OS"}. Times and frequencies marked ≈ are on a curve of ours, not measured on the unit. "Unknown" means nobody has written down what that byte does.</p>
+      <p class="dim small" id="shown-from">{sh.file ? <>From {sh.file.name} (made by {versionName(sh.file.version) ?? "an unknown OS"}), not stored; tried {new Date(sh.at).toLocaleTimeString()}.</> : <>Read {new Date(sh.at).toLocaleTimeString()}, {versionName(sh.version) ?? "an unknown OS"}.</>} Times and frequencies marked ≈ are on a curve of ours, not measured on the unit. "Unknown" means nobody has written down what that byte does.</p>
       <div class="grid">
         {describe(sh.data).map(({ group, rows }) => (
           <div class="card" key={group} data-group={group}>

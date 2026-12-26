@@ -34,6 +34,8 @@ export function Face({ m }: { m: Model }) {
   const [x, y, w, h] = panel.view;
   const lit = (bit: number) => !!p && !((p.pbdr >> bit) & 1);
   return (
+    <>
+    <p class="dim small facehint" id="face-hint">Swipe the panel sideways to see all of it.</p>
     <div class="facewrap">
       <svg class={`face ${m.linked ? "" : "unlinked"}`} viewBox={`${x} ${y} ${w} ${h}`} role="group" aria-label="A-Station front panel">
         {panel.shapes.map((s, i) => <rect key={i} x={s.x} y={s.y} width={s.w} height={s.h} fill={s.fill} />)}
@@ -64,6 +66,7 @@ export function Face({ m }: { m: Model }) {
         {panel.switches.map((s) => <SwitchView key={s.id} s={s} m={m} />)}
       </svg>
     </div>
+    </>
   );
 }
 
