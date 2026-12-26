@@ -69,8 +69,8 @@ function JobBar({ m }: { m: Model }) {
         {s.keepAsk && (
           <div id="backup-keep">
             <p role="status">{s.result}</p>
-            <p class="row"><button class="btn main" id="backup-have" onClick={() => s.haveBackup()}>I have the backup file</button>
-              <button class="btn" id="backup-again" onClick={() => s.saveAgain()}>Save it again</button></p>
+            <p class="row">{s.keepSaved && <button class="btn main" id="backup-have" onClick={() => s.haveBackup()}>I have the backup file</button>}
+              <button class={`btn${s.keepSaved ? "" : " main"}`} id="backup-again" onClick={() => s.saveAgain()}>Save it again</button></p>
           </div>
         )}
         {s.error && <p class="bad" role="alert" id="sounds-error">{s.error}</p>}

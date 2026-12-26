@@ -125,6 +125,8 @@ def firmware_walk(v):
     v.shot("fw-file")
     v.click("#fw-next")
     check("update mode step, page quiet", v.wait_text("#quiet", "sends nothing"))
+    check("update mode before a send: steps 1 to 4 and Going back refused, and why", all(v.p.locator(f"nav.steps #fw-{s}").first.is_disabled() for s in ["for-me", "risks", "backup", "file", "back"]) and v.wait_text("#fw-steps-why", "wait while the unit may be in update mode", 1))
+    check("update mode before a send: the way out is the owner's word, at step 5", v.p.locator("#fw-not-update-mode").count() == 1)
     sent = v.p.evaluate("window.__sent = 0")
     # first try: forget AUDITION, then a lost block
     v.click("#demo-on-mode")
@@ -371,6 +373,28 @@ def extra_walk(v):
     check("Understood clears it", v.p.locator("#dsp-broke-off").count() == 0)
 
 
+def quiet_walk(v):
+    """The update-mode quiet before a send (R14 review 4): from a fresh page, update mode on the demo unit; the file made at
+    step 6 with the page still quiet; a new unit asked for says the wait goes on; out only by "It isn't in update mode"."""
+    v.tab("Firmware")
+    v.click("nav.steps #fw-mode")
+    v.p.locator("#step-mode a:has-text('demo unit')").first.click()
+    check("quiet: the demo unit at update mode, the page quiet", v.wait_text("#quiet", "sends nothing", 3))
+    v.click("nav.steps #fw-send")
+    check("quiet: no file yet, made at step 6", v.wait_text("#send-make", "the page stays quiet meanwhile", 2) and v.p.locator("#send-make #demo-file").count() == 1)
+    v.click("#send-make #demo-file")
+    check("quiet: the file made at step 6, still quiet", v.wait_text("#step-send", "145 messages", 2) and v.p.locator("#send-it").count() == 1 and v.wait_text("#quiet", "sends nothing", 1))
+    v.tab("Start")
+    if v.p.locator("#mine").count():
+        v.click("#mine")
+        check("quiet: a new unit asked for says the wait goes on", v.wait_text("#switch-text", "The wait itself goes on", 2) and v.wait_text("#switch-text", "isn't in update mode", 1))
+        v.click("#switch-cancel")
+    v.tab("Firmware")
+    v.click("nav.steps #fw-mode")
+    v.click("#fw-not-update-mode")
+    check("quiet: It isn't in update mode ends it, steps from the start", v.wait_text("#step-for-me", "Is this for me", 2) and v.p.locator("#quiet").count() == 0)
+
+
 def z_plays(v):
     v.p.keyboard.down("z")
     time.sleep(0.15)
@@ -444,7 +468,7 @@ def help_walk(v):
         check(f"help: {what}", v.wait_text(".help", what, 1))
     check("help: Novation's downloads linked", v.p.locator(".help a[href*='downloads.focusrite.com/novation']").count() > 0)
     check("help: our firmware folder linked", v.p.locator(".help a[href$='/tree/main/firmware']").count() > 0)
-    check("help: storage keys listed", v.wait_text(".help", "astatdsp:channel", 1) and v.wait_text(".help", "astatdsp:dsp-job", 1) and v.wait_text(".help", "astatdsp:store", 1))
+    check("help: storage keys listed", v.wait_text(".help", "astatdsp:channel", 1) and v.wait_text(".help", "astatdsp:dsp-job", 1) and v.wait_text(".help", "astatdsp:store", 1) and v.wait_text(".help", "astatdsp:fw-quiet", 1))
     check("help: Sounds rows in the tried table", v.wait_text("#tried", "Storing a sound or a bank", 1))
     check("help: the mode key is SELECT (mode)", v.wait_text(".help", "SELECT (mode) until the UTILITY light", 1) and "MODE SELECT" not in v.text(".help"))
 
@@ -523,6 +547,7 @@ with sync_playwright() as pw:
         play_walk(v, w < 500)
         help_walk(v)
         extra_walk(v)
+        quiet_walk(v)
         v.done()
     if not ONLY or ONLY == "single":
         v = Visit(browser, (ROOT / "dist" / "astatdsp-demo.html").as_uri(), 1280, 900, "single")

@@ -25,7 +25,7 @@ import { BRASS1 } from "./dsp/brass1.js";
 import { EXP_ADDR, expTable, stageBlob } from "./dsp/blob.js";
 import { checkStock, demoFile, fileVersion, isDemoFile, makeFirmware, messagesOf, sendPaced, sha256 } from "./fwbridge.js";
 import { Echoes } from "./echo.js";
-import { DSP_KEY, FW_KEY, Marks, STORE_KEY, type Mark, type Seen } from "./marks.js";
+import { DSP_KEY, FW_KEY, Marks, QUIET_KEY, STORE_KEY, type Mark, type Seen } from "./marks.js";
 import { describer } from "./meaning.js";
 import { KNOBS, NO_SELECTION, PROGRAM_BYTES, SWITCHES, mix12, mixFromLevels, switchKey, type KnobDef, type Selection } from "./params.js";
 import { Synth } from "./sound.js";
@@ -41,6 +41,10 @@ export const tabSlug = (t: Tab) => t.toLowerCase().replace(/[^a-z]+/g, "-").repl
 export const tabOfSlug = (slug: string): Tab | null => TABS.find((t) => tabSlug(t) === slug.replace(/^#/, "")) ?? null;
 /** The firmware steps while the unit may be in update mode: the page sends nothing by itself. */
 const QUIET_STEPS = new Set<string>(["mode", "send", "restart"]);
+/** The steps a quiet before a send is kept at in its mark (a reload, another tab come back there). */
+const QUIET_MARK_STEPS = new Set<string>(["mode", "send", "restart", "check", "trouble"]);
+/** Why leaving the update-mode quiet before a send for steps 1 to 4, Going back (or the start) is refused. */
+export const LEAVE_QUIET_WHY = "The unit may be in update mode (steps 5 and 6), where it must hear nothing but the file, so the page stays quiet: steps 1 to 4 and Going back wait. If it isn't in update mode, say so at step 5 (\"It isn't in update mode: use it normally\"). The file can be made at step 6.";
 const LOCK = "astatdsp-unit";
 const HOLD_MS = 400;
 const POLL_GAP_MS = 120;
@@ -195,6 +199,12 @@ export class Model {
   private quietJob = false;
   /** the after-send wait is the demo unit's: a fresh demo unit, or a reloaded page, is not in update mode */
   private waitDemo = false;
+  /** a real unit's update mode may be open (the quiet began with your unit connected, or was taken from a mark): kept through
+   *  Disconnect, the demo unit and a new connection, until the owner says it isn't in update mode, says it is back on, or asks
+   *  it (step 8) */
+  private quietReal = false;
+  /** this page came back quiet from the mark of a quiet before a send (a reload, another tab) */
+  quietCarried = false;
   private abortSend: AbortController | null = null;
   private poller: Poller | null = null;
   private offs: (() => void)[] = [];
@@ -208,6 +218,44 @@ export class Model {
     const t = typeof location === "undefined" ? null : tabOfSlug(location.hash);
     if (t) this.tab = t;
     this.takeWait();
+    this.takeQuiet();
+  }
+  /** The update-mode quiet before a send left by a tab that was closed or reloaded meanwhile, or one another tab of the page
+   *  is in now (its mark): the unit may still be at SE nd, where a ping spoils the update, so this page comes back quiet at
+   *  that step and keeps the quiet in its own mark. A demo unit's quiet has no mark: a new page's demo unit is a fresh one. */
+  private takeQuiet() {
+    if (this.fw.afterSend) return;
+    const { broke, elsewhere } = this.marks.seen(QUIET_KEY);
+    const k = elsewhere ?? broke;
+    if (!k) return;
+    const step = typeof k.step === "string" && QUIET_MARK_STEPS.has(k.step) ? (k.step as FwStep) : "mode";
+    this.marks.forget(QUIET_KEY); // carried on here
+    this.fw = { ...this.fw, step, result: "", error: "" };
+    this.quietReal = true;
+    this.quietCarried = true;
+    this.tab = "Firmware";
+    this.keepQuietMark();
+  }
+  /** The quiet before a send in this tab's mark, while a real unit's update mode may be open (not while a real send's wait
+   *  mark carries it). */
+  private keepQuietMark() {
+    if (!this.quietReal || (this.fw.afterSend && !this.waitDemo)) return;
+    const data = { step: QUIET_MARK_STEPS.has(this.fw.step) ? this.fw.step : "mode" };
+    if (this.marks.holds(QUIET_KEY)) this.marks.update(QUIET_KEY, data);
+    else this.marks.begin(QUIET_KEY, data);
+  }
+  /** The quiet before a send has ended by the owner's word: its mark goes, and this tab's records of it. */
+  private endQuietMark() {
+    if (this.marks.holds(QUIET_KEY)) this.marks.end(QUIET_KEY);
+    this.marks.forget(QUIET_KEY);
+  }
+  /** Another tab of the page holds the update-mode quiet before a send (its mark is live): this tab reads nothing meanwhile. */
+  get quietElsewhere(): boolean {
+    return !!this.marks.seen(QUIET_KEY).elsewhere;
+  }
+  /** Whether the page is in the update-mode quiet before a send, or a real unit's update mode may be open with none connected. */
+  get quietBeforeSend(): boolean {
+    return !this.fw.afterSend && (this.isQuiet || this.quietReal);
   }
   /** A firmware send's wait left by a tab that was closed or reloaded during it, or one another tab of the page is in now (its
    *  mark, marks.ts): the unit may still be in update mode or writing its flash, so this page comes back quiet at step 7, with
@@ -309,7 +357,7 @@ export class Model {
   }
   /** What runs on the unit now, in words, or "": a long job, a DSP job, a firmware send, or a Sounds job (a read, a choice, a
    *  sound tried). */
-  private get running(): string {
+  get running(): string {
     if (!this.session) return "";
     return this.jobHolds ?? (this.dsp.busy ? "a DSP job" : this.fw.busy === "sending" ? "sending the firmware" : this.sounds.busy);
   }
@@ -349,9 +397,9 @@ export class Model {
    *  first (`force`: the owner said go on). Started from outside the Firmware tab, a fresh demo unit is not in update mode,
    *  so the firmware steps go back to the start rather than keep the page quiet. */
   startDemo(firmware: Firmware = "3.0.05", o: { force?: boolean; then?: () => void } = {}) {
-    if (!o.force && this.askFirst("Starting the demo unit", () => this.startDemo(firmware, { ...o, force: true }))) return false;
-    // a real unit's after-send wait is never dropped here: that unit may still be writing its flash
-    if (this.tab !== "Firmware" && (QUIET_STEPS.has(this.fw.step) || this.fw.afterSend) && (!this.fw.afterSend || this.waitDemo)) {
+    if (!o.force && this.askFirst(STARTING_DEMO, () => this.startDemo(firmware, { ...o, force: true }))) return false;
+    // a real unit's update mode, or its after-send wait, is never dropped here: that unit may still be at SE nd or writing its flash
+    if (this.demoResetsSteps) {
       if (this.fw.afterSend && this.fw.busy !== "sending" && this.marks.holds(FW_KEY)) this.marks.end(FW_KEY);
       this.fw = { ...this.fw, step: "for-me", error: "", afterSend: "" };
       this.waitDemo = false;
@@ -372,6 +420,12 @@ export class Model {
     this.tell();
     o.then?.();
     return true;
+  }
+  /** Whether starting the demo unit now puts the firmware steps back to the start, ending the quiet (a fresh demo unit is not
+   *  in update mode): only outside the Firmware tab, and never while a real unit's update mode or after-send wait may be open. */
+  get demoResetsSteps(): boolean {
+    const f = this.fw;
+    return this.tab !== "Firmware" && (QUIET_STEPS.has(f.step) || !!f.afterSend) && (!f.afterSend || this.waitDemo) && !this.quietReal;
   }
   /** Only on the owner's click: the browser may ask for MIDI permission. While a job runs it asks first (`force`: the owner
    *  said go on). Whether a session was started. */
@@ -460,7 +514,7 @@ export class Model {
       if (this.waitsForTab) (this.waitsForTab = false), this.tell();
       this.poller = new Poller(s, [{ every: 1, job: (x) => this.readPanel(x) }], {
         gapMs: POLL_GAP_MS, retryMs: 1000,
-        paused: () => (typeof document !== "undefined" && document.hidden) || (!!this.ports && this.ports.link !== "open"),
+        paused: () => (typeof document !== "undefined" && document.hidden) || (!!this.ports && this.ports.link !== "open") || this.quietElsewhere,
       });
     };
     this.offs.push(holdUnit(LOCK, s.busy, { onHeld: startPolling }), guardJobs(s), () => wait !== null && clearTimeout(wait));
@@ -739,13 +793,15 @@ export class Model {
     if (why) return (this.say(why), false);
     this.fw = { ...this.fw, step, error: "" };
     this.quiet(this.quietFor(step));
+    this.keepQuietMark();
     this.tell();
     return true;
   }
-  /** Whether the page stays quiet at `step`: steps 5 to 7; step 8 after a send, until Ask the unit; Nothing happens? while
-   *  quiet already (its help is read without ending the wait). */
+  /** Whether the page stays quiet at `step`: steps 5 to 7; step 8 after a send, or while quiet already, until Ask the unit;
+   *  Nothing happens? while quiet already (its help is read without ending the wait). */
   private quietFor(step: FwStep): boolean {
-    return QUIET_STEPS.has(step) || (step === "check" && !!this.fw.afterSend) || (step === "trouble" && (!!this.fw.afterSend || this.isQuiet));
+    const held = !!this.fw.afterSend || this.isQuiet || this.quietReal;
+    return QUIET_STEPS.has(step) || ((step === "check" || step === "trouble") && held);
   }
   /** Why going to `step` now is refused, or "". While the firmware is sent: only the Send step (its progress and Stop stay in
    *  sight). After a send, until the owner says the unit is back on: steps 5 to 7 and Nothing happens?, and step 8 only by
@@ -757,6 +813,8 @@ export class Model {
     if (after && !(QUIET_STEPS.has(step) || step === "trouble" || (step === "check" && after === "back"))) {
       return step === "check" ? "Press \"It is back on\" in step 7 once the unit has restarted." : "The unit may still be in update mode or writing its flash, so the page stays quiet until you press \"Ask the unit\" in step 8. Steps 5 to 7 and Nothing happens? are open meanwhile.";
     }
+    // before a send: the unit may be at SE nd, where anything but the file spoils the update. Out only by the owner's word
+    if (!after && !this.quietFor(step) && (this.isQuiet || this.quietReal)) return LEAVE_QUIET_WHY;
     if (this.quietFor(step) && !this.isQuiet) {
       const job = this.running;
       if (job) return `Not now: ${job}. Update mode waits until it has ended.`;
@@ -788,7 +846,12 @@ export class Model {
   /** The owner says the unit is not in update mode: the firmware steps back to the start, and the page reads the unit again. */
   notInUpdateMode() {
     if (!this.canLeaveUpdateMode) return false;
-    return this.fwGo("for-me");
+    this.fw = { ...this.fw, step: "for-me", error: "" };
+    this.quiet(false);
+    this.quietReal = false;
+    this.endQuietMark();
+    this.tell();
+    return true;
   }
   /** Steps 5 to 7, and step 8 after a send: the unit may be in its boot loader, which must hear nothing but the file. Polling
    *  and pings wait until the owner asks the unit (step 8's check). */
@@ -808,6 +871,14 @@ export class Model {
       if (job && !wasJob) this.keys?.forget();
     }
     if (on && job) this.keepWaitMark(); // the wait in this tab's mark, whichever way it began
+    if (on && s && this.mode === "unit") this.quietReal = true;
+    if (on) this.keepQuietMark();
+    if (!on && (this.quietEnd || this.quietReal)) {
+      // the quiet ends by the owner's word (It is back on, Ask the unit, It isn't in update mode): a real unit's too
+      this.quietReal = false;
+      this.quietCarried = false;
+      this.endQuietMark();
+    }
     if (!on && this.quietEnd) {
       // the unit may have restarted meanwhile: nothing but a ping until it answers, whatever waited through the quiet
       s?.recheck();
@@ -863,6 +934,7 @@ export class Model {
     this.waitDemo = this.mode === "demo";
     // the mark lasts through the wait after the send, until Ask the unit: a reload or another tab meanwhile comes back quiet
     this.marks.begin(FW_KEY, { wait: "send", demo: this.waitDemo });
+    if (!this.waitDemo) this.endQuietMark(); // the send's mark carries the quiet from here
     this.fw = { ...this.fw, busy: "sending", error: "", done: 0, total: f.messages, msLeft: f.messages * this.gapMs, result: "", afterSend: "send" };
     this.quiet(true); // the wait's reason from the first message on
     this.tell();
@@ -916,6 +988,9 @@ export class Model {
   async check() {
     const s = this.session;
     if (!s) return this.fwFail("Connect first: Your unit at the top, or the demo unit.");
+    // a job under way would lose the build it reads by (a store, a brass1 load): nothing is asked meanwhile
+    const job = this.running;
+    if (job) return this.fwFail(`Not now: ${job}. Ask the unit once it has ended.`);
     this.version = this.build = null;
     s.recheck(); // first: the ping leads anything that waited through the quiet
     this.fw = { ...this.fw, afterSend: "" };
@@ -1142,6 +1217,8 @@ const QUIET = "the unit may be in update mode: the page sends nothing by itself 
 const QUIET_AFTER = "the unit may be in update mode or writing its flash after the send: the page sends nothing by itself until step 8's Ask the unit";
 const WAIT_WORDS = "the wait after the firmware send (the unit may still be writing its flash; Firmware, step 7 or 8)";
 const QUIET_WORDS = "the update-mode wait (Firmware, steps 5 to 7)";
+/** the switch question's words for starting the demo unit */
+export const STARTING_DEMO = "Starting the demo unit";
 export const JOB_WORDS = { dsp: "a DSP load", fw: "a firmware send", store: "a store into the unit's memory" } as const;
 const request7 = () => knobless(OP.panel);
 function knobless(op: number) {

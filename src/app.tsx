@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Footer } from "../kit/src/view/Links.js";
 import { PortPicker } from "../kit/src/view/PortPicker.js";
 import { MODES, keyName } from "./unit.js";
-import { JOB_WORDS, SOURCES, TABS, type Model, type Tab, tabOfSlug, tabSlug, useModel, versionWords } from "./model.js";
+import { JOB_WORDS, SOURCES, STARTING_DEMO, TABS, type Model, type Tab, tabOfSlug, tabSlug, useModel, versionWords } from "./model.js";
 import { knobById } from "./params.js";
 import { Face } from "./views/Face.js";
 import { FirmwareView } from "./views/Firmware.js";
@@ -38,7 +38,7 @@ export function Page({ m }: { m: Model }) {
     // another tab's job marks: one that ends, or whose tab went, is said as it changes
     let marks = "";
     const look = () => {
-      const now = JSON.stringify((["dsp", "fw", "store"] as const).map((w) => m.seen(w)));
+      const now = JSON.stringify([(["dsp", "fw", "store"] as const).map((w) => m.seen(w)), m.quietElsewhere]);
       if (now !== marks) (marks = now), m.tell();
     };
     const beat = setInterval(look, 2000);
@@ -179,7 +179,10 @@ function SwitchAsk({ m }: { m: Model }) {
       onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), m.cancelSwitch())}>
       {a.job ? <>
         <p id="switch-title"><b>{a.what} now would cut off what is running: {a.job}.</b></p>
-        <p id="switch-text">{m.waiting ? <>The wait itself goes on: the page stays quiet with the next unit too, until Ask the unit in the Firmware steps. Don't switch your unit off while it may still be writing its flash.</>
+        <p id="switch-text">{m.waiting ? (a.what === STARTING_DEMO && m.demoResetsSteps
+          ? <>A fresh demo unit is not in update mode: the firmware steps go back to the start, and the page reads the demo unit as usual.</>
+          : m.fw.afterSend ? <>The wait itself goes on: the page stays quiet with the next unit too, until Ask the unit in the Firmware steps. Don't switch your unit off while it may still be writing its flash.</>
+          : <>The wait itself goes on: the unit may be in update mode, so the page stays quiet with the next unit too, until you say at step 5 that it isn't in update mode, or press Ask the unit in step 8.</>)
           : <>It would stop part-way, as Stop does: a DSP load leaves the unit safe (a power cycle, or "Back to the stock sound", brings the stock sound back); a firmware send writes nothing; a store says which programs were written; a read or a sound tried changes nothing more. The page says so afterwards too.</>}</p>
       </> : <>
         <p id="switch-title"><b>What was running has ended: {a.what.toLowerCase()} cuts nothing off now.</b></p>
@@ -204,6 +207,9 @@ function BrokeOff({ m }: { m: Model }) {
       )}
       {(["dsp", "fw", "store"] as const).some((w) => m.seen(w).elsewhere) && (
         <p class="note bar-note" id="job-elsewhere">Another tab of this page is running a job in this browser ({m.jobsElsewhere.join(", ")}): leave that tab open until it ends. This tab says so if it breaks off.{m.waitsForTab ? " Until then this tab asks the unit nothing." : ""}</p>
+      )}
+      {m.quietElsewhere && !m.isQuiet && m.session && (
+        <p class="note bar-note" id="quiet-elsewhere">Another tab of this page is at update mode (Firmware, steps 5 to 7): this tab asks the unit nothing until that tab has left it or is closed.</p>
       )}
       <StoreBrokeOff m={m} />
       {m.fwBrokeOff && (

@@ -93,6 +93,17 @@ export class Sounds {
     Object.assign(this, p);
     this.m.tell();
   }
+  /** An action refused: said in the tab's lines, or, while a job of this tab runs, as the page's message, so that the job's
+   *  own lines (its question, its result) stay as they are. */
+  private refuse(why: string) {
+    if (this.busy) return this.m.say(why);
+    this.tell({ error: why, result: "" });
+  }
+  /** A new question or file: the last action's lines go, unless a job of this tab runs (its lines are its own). */
+  private fresh() {
+    if (!this.busy) this.tell({ error: "", result: "" });
+    else this.m.tell();
+  }
   private get pace() {
     return this.m.mode === "demo" ? DEMO_PACE : PACE;
   }
@@ -159,9 +170,9 @@ export class Sounds {
   /** Hold the unit for a job: the panel read and the controls wait; `long`: a kit long job (screen awake, ask before closing). */
   private async hold<T>(why: string, long: boolean, fn: () => Promise<T>): Promise<T | undefined> {
     const no = this.why;
-    if (no) return void this.tell({ error: no, result: "" });
+    if (no) return void this.refuse(no);
     const s = this.m.session!;
-    if (s.busy.why) return void this.tell({ error: s.busy.why, result: "" });
+    if (s.busy.why) return void this.refuse(this.busy ? `Not now: ${s.busy.why}.` : s.busy.why);
     const end = s.busy.begin(why, { job: long });
     this.stop = new AbortController();
     this.tell({ busy: why, error: "", result: "", done: 0, total: 0 });
@@ -302,13 +313,20 @@ export class Sounds {
   /** "I have the backup file": the owner says the backup a store waits for is in their downloads. */
   haveBackup() {
     const f = this.made.find((x) => x.name === this.keepAsk);
-    if (f && !f.kept) (f.kept = true), this.m.tell();
+    // offered only once the browser took the download: one it refused is in no downloads
+    if (f && f.saved && !f.kept) (f.kept = true), this.m.tell();
+  }
+  /** Whether "I have the backup file" is offered: the browser took the download of the backup the store waits for. */
+  get keepSaved(): boolean {
+    return !!this.made.find((x) => x.name === this.keepAsk)?.saved;
   }
   /** "Save it again": the backup a store waits for, offered to the browser once more. */
   saveAgain() {
     const f = this.made.find((x) => x.name === this.keepAsk);
     if (!f) return;
+    const was = f.saved;
     f.saved = this.m.download(f.name, f.data) || f.saved;
+    if (f.saved !== was) return this.tell({ result: keepWords(f.name, f.saved) });
     this.m.tell();
   }
   /** A backup's name: what it holds, the time, and a counter if two fall in the same second. Never one already offered. */
@@ -332,9 +350,7 @@ export class Sounds {
     const f = this.made.find((x) => x.name === name);
     if (!f || f.kept) return;
     this.keepAsk = name;
-    this.tell({ result: f.saved
-      ? `Is the backup ${name} in your downloads? The browser may have blocked it or be asking about it. Press "I have the backup file" once it is there, or "Save it again": nothing is stored until then. Stop leaves the unit as it was.`
-      : `The browser did not save the backup ${name}. Save it from the list on this tab, or press "Save it again": the store goes on once it is saved. Stop leaves the unit as it was.` });
+    this.tell({ result: keepWords(name, f.saved) });
     try {
       await this.stopSays(`Stopped before storing: nothing was written. The backup ${name} is still in the list.`, async () => {
         while (!f.kept) await this.wait(200);
@@ -346,7 +362,7 @@ export class Sounds {
   /** What to say about a backup's file. */
   private keep(name: string) {
     const f = this.made.find((x) => x.name === name);
-    return f && !f.saved && !f.kept ? `${name} (the browser did not save it: save it from the list on this tab now, and keep it)` : `${name} (in your downloads: keep it)`;
+    return f && !f.saved ? `${name} (the browser did not save it: save it from the list on this tab now, and keep it)` : `${name} (in your downloads: keep it)`;
   }
 
   // ---- from a file
@@ -354,7 +370,7 @@ export class Sounds {
   chooseFile(name: string, bytes: Uint8Array) {
     this.file = checkFile(name, bytes);
     this.ask = null;
-    this.tell({ error: "", result: "" });
+    this.fresh();
   }
   /** Store what is shown (the current sound or a program read) into a user slot: it becomes the file below, as if saved and
    *  chosen, and goes through the same question, memory protect check, backup and read-back as a file does. */
@@ -363,7 +379,8 @@ export class Sounds {
     if (!sh) return;
     // a slot refused leaves the file chosen before as it was: what is shown becomes the file only once the question is shown
     const no = slotRefused(slot);
-    if (no) return this.tell({ error: no });
+    if (no) return this.refuse(no);
+    if (this.busy) return this.refuse(`Not now: ${this.busy}.`);
     const data = sh.program === null ? soundFile(sh.data, sh.version) : programsFile([{ program: sh.program, data: sh.data, version: sh.version }]);
     this.file = checkFile(sh.program === null ? "the current sound, as read" : `program ${sh.program}, as read`, data);
     this.askSlot(0, slot);
@@ -386,12 +403,14 @@ export class Sounds {
   /** Ask before storing: the confirm names the slot and what is overwritten. */
   askSlot(sound: number, slot: number) {
     const no = slotRefused(slot);
-    if (no) return this.tell({ error: no });
+    if (no) return this.refuse(no);
+    if (this.busy) return this.refuse(`Not now: ${this.busy}.`);
     this.ask = { kind: "slot", sound, slot };
     this.tell({ error: "", result: "" });
   }
   askBank(from: number, to: number) {
-    if (!(to === 3 || to === 4)) return this.tell({ error: "Banks 1 and 2 hold the factory sounds: this page stores only into bank 3 (300-399) or 4 (400-499)." });
+    if (!(to === 3 || to === 4)) return this.refuse("Banks 1 and 2 hold the factory sounds: this page stores only into bank 3 (300-399) or 4 (400-499).");
+    if (this.busy) return this.refuse(`Not now: ${this.busy}.`);
     this.ask = { kind: "bank", from, to };
     this.tell({ error: "", result: "" });
   }
@@ -437,7 +456,7 @@ export class Sounds {
     const a = this.ask, f = this.file;
     if (a?.kind !== "bank" || !f?.ok) return;
     const src = Array.from({ length: 100 }, (_, p) => f.sounds.find((x) => x.program === a.from * 100 + p));
-    if (src.some((x) => !x)) return this.tell({ error: `The file doesn't hold all of bank ${a.from}.` });
+    if (src.some((x) => !x)) return this.refuse(`The file doesn't hold all of bank ${a.from}.`);
     this.ask = null;
     await this.hold(`storing bank ${a.to}: leave the tab open and the unit on`, true, () => this.marked({ bank: a.to }, async () => {
       const msgs = src.map((s, p) => storeMessage(a.to * 100 + p, s!.data, s!.version));
@@ -512,6 +531,12 @@ export class Sounds {
   }
 }
 
+/** The question a store waits on until the owner has its backup: in their downloads (the browser took it), or not saved. */
+function keepWords(name: string, saved: boolean) {
+  return saved
+    ? `Is the backup ${name} in your downloads? The browser may have blocked it or be asking about it. Press "I have the backup file" once it is there, or "Save it again": nothing is stored until then. Stop leaves the unit as it was.`
+    : `The browser did not save the backup ${name}. Save it from the list on this tab, or press "Save it again": the store goes on once it is saved. Stop leaves the unit as it was.`;
+}
 /** Why a program can't be stored into (only 300 to 499), or "". */
 export function slotRefused(slot: number): string {
   if (Number.isInteger(slot) && slot >= USER_FROM && slot <= 499) return "";

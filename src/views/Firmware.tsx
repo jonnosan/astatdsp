@@ -39,8 +39,9 @@ export function FirmwareView({ m }: { m: Model }) {
       <p class="dim">Our firmware: Novation's OS 2.1.02 plus a SysEx monitor that lets this page read the display and lights, press keys, turn knobs, and
         load DSP programs of our own. Your browser makes it from Novation's own file. About 5 minutes; the send itself takes about 72 seconds.</p>
       <nav class="steps" aria-label="Steps">
-        {FW_STEPS.map(([s, t]) => <button key={s} id={`fw-${s}`} class={s === step ? "on" : ""} aria-current={s === step ? "step" : undefined} disabled={m.fwStepRefused(s)} onClick={() => m.fwGo(s)}>{t}</button>)}
+        {FW_STEPS.map(([s, t]) => <button key={s} id={`fw-${s}`} class={s === step ? "on" : ""} aria-current={s === step ? "step" : undefined} disabled={m.fwStepRefused(s)} title={m.fwStepWhy(s) || undefined} onClick={() => m.fwGo(s)}>{t}</button>)}
       </nav>
+      {m.quietBeforeSend && <p class="dim" id="fw-steps-why">Steps 1 to 4 and Going back wait while the unit may be in update mode. If it isn't, say so at step 5; the file can be made at step 6.{m.quietCarried ? " The page came back here because it was at update mode when it was last open, or another tab of it is." : ""}</p>}
       {m.isQuiet && <p class="note" id="quiet">While the unit may be in update mode the page sends nothing by itself, not even its regular check: only the file, when you press Send, and a single question when you press Check in step 8.</p>}
       <div class="card fwstep" id={`step-${step}`} tabIndex={-1}><Step m={m} step={step} /></div>
       {m.fw.error && <p class="bad" role="alert" id="fw-error">{m.fw.error}</p>}
@@ -184,6 +185,7 @@ function Mode({ m }: { m: Model }) {
       </ol>
       <Ports m={m} />
       <p class="dim">The unit says nothing in update mode, so the page can't check it is there: the display is the check. From now on the page sends nothing by itself.</p>
+      {m.canLeaveUpdateMode && m.quietBeforeSend && <p><button class="btn small" id="fw-not-update-mode" onClick={() => m.notInUpdateMode()}>It isn't in update mode: use it normally</button> <span class="dim">(the steps go back to the start, and the page asks the unit again)</span></p>}
     </>
   );
 }
@@ -191,6 +193,8 @@ function Mode({ m }: { m: Model }) {
 const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.round((ms % 60000) / 1000)).padStart(2, "0")}`;
 function Send({ m }: { m: Model }) {
   const f = m.fw.file, fw = m.fw, sending = fw.busy === "sending";
+  // the file made here, not at step 4: the page stays quiet meanwhile (going back: Novation's file unchanged)
+  const [stockPick, setStockPick] = useState(false);
   const total = f?.messages ?? 145, demo = m.mode === "demo";
   const wrong = !!f && f.demo !== demo;
   // the send itself: the gaps between the messages
@@ -198,11 +202,18 @@ function Send({ m }: { m: Model }) {
   return (
     <>
       <h3>Send <Untested id="install" risk /></h3>
-      {!f ? <p>First make the file: <a href="#" onClick={(e) => (e.preventDefault(), m.fwGo("file"))}>step 4</a>.</p> : (
+      {!f ? (
+        <div id="send-make">
+          <p>First make the file, here: the page stays quiet meanwhile. {stockPick
+            ? <a href="#" id="send-make-ours" onClick={(e) => (e.preventDefault(), setStockPick(false))}>Make our OS 3.0.05 instead</a>
+            : <a href="#" id="send-make-stock" onClick={(e) => (e.preventDefault(), setStockPick(true))}>Going back to Novation's OS instead: its file unchanged</a>}.</p>
+          <File m={m} stock={stockPick} />
+        </div>
+      ) : (
         <>
           <p>{f.stock ? `Novation's OS 2.1.02 (${f.name}, unchanged)` : `Our OS 3.0.05, made from your ${f.name}`}: {total} messages{demo ? `. On your unit about ${about(FIRMWARE_GAP_MS)}; the demo is quicker.` : `, one every half second, about ${about(m.gapMs)}.`} The unit shows the percentage received.
             Leave this tab open and in front; the screen is kept awake, and closing the tab asks first.</p>
-          {wrong && <p class="bad" id="send-wrong">{f.demo ? "That is the demo unit's made-up file: it is never sent to a real unit." : "The demo unit takes only its own made-up file."} Choose the file again in <a href="#" onClick={(e) => (e.preventDefault(), m.fwGo(f.stock ? "back" : "file"))}>{f.stock ? "Going back" : "step 4"}</a>.</p>}
+          {wrong && <div id="send-wrong"><p class="dim">Choose the file again here: the page stays quiet meanwhile.</p><File m={m} stock={f.stock} /></div>}
           <p class="row">
             <button class="btn main" id="send-it" disabled={sending || !m.session || wrong} onClick={() => void m.sendFile()}>Send it</button>
             <button class="btn" id="send-stop" disabled={!sending} onClick={() => m.cancelSend()}>Stop</button>
@@ -244,7 +255,8 @@ function Check({ m }: { m: Model }) {
       <p>First the unit itself: switched on with key 3 held, its display shows <b>{back ? "21" : "30"}</b> and then <b>{back ? "02" : "05"}</b>. Without a key held it shows <b>{back ? "21" : "30"}</b> and then its program number.</p>
       <p>Then the page asks it (the unit's MIDI OUT must go back to your interface's IN):</p>
       <Ports m={m} />
-      <p><button class="btn main" id="ask-unit" disabled={m.fw.busy === "asking" || !m.session} onClick={() => void m.check()}>Ask the unit</button></p>
+      <p><button class="btn main" id="ask-unit" disabled={m.fw.busy === "asking" || !m.session || !!m.running} title={m.running ? `Not now: ${m.running}` : undefined} onClick={() => void m.check()}>Ask the unit</button>
+        {m.running && <span class="dim" id="ask-why"> Not now: {m.running}. Ask the unit once it has ended.</span>}</p>
       {m.fw.busy === "asking" && <p role="status">Asking…</p>}
       {r && back ? (r === "stock 11 02" ? (
         <p class="ok" id="fw-result"><b>Back on Novation's OS 2.1.02.</b> The page's own questions go unanswered, as they should, and Novation's globals request answers with version 11 02. The unit shows <b>21</b> when it starts.</p>

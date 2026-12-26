@@ -4,8 +4,11 @@ A web page for the Novation A-Station running our OS 3.0.05: its front panel liv
 playing it, its sounds read, saved to files and stored back (on Novation's OS too), and DSP programs of our own; and the way to put OS 3.0.05 on a stock unit, made in the browser from Novation's own
 file, and back. Not made or endorsed by Novation or Focusrite.
 
-**Work in progress, not yet public.** Nothing on this page has been tried on a unit through the page yet: see `src/tried.ts` and
-`docs/checklist.md`.
+The page is public at https://astatdsp.jamtronix.com. What was done on a real A-Station through it is listed in `src/tried.ts`
+(the rows marked `"unit"`): among them installing OS 3.0.05, going back to Novation's 2.1.02 and on to 3.0.05 again, loading
+brass1 and going back to the stock sound, reading sounds, programs, banks and all 400, trying a sound from a file, storing one
+program and a whole bank, the memory-protect refusal, and following a program chosen on the unit. Everything else is labelled
+UNTESTED ON A UNIT on the page itself. `docs/checklist.md` has the rest.
 
     npm ci
     npm run dev             # http://localhost:5173

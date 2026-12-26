@@ -10,6 +10,9 @@ export const STALE_MS = 10_000;
 export const DSP_KEY = "astatdsp:dsp-job";
 export const FW_KEY = "astatdsp:fw-send";
 export const STORE_KEY = "astatdsp:store";
+/** the update-mode quiet before a send (steps 5 and 6, a real unit): a reload, another tab, or the unit connected again comes
+ *  back quiet at that step */
+export const QUIET_KEY = "astatdsp:fw-quiet";
 export const BEAT_MS = 2_000;
 
 export interface Mark {
