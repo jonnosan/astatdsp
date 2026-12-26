@@ -34,6 +34,12 @@ add("even count, a y table of 3", 0, prog(0x42, 3), [("y", 0x2B, [1, 2, 3])], no
 add("a 1500-word table split at 1000", 0, prog(0x50, 4), [("x", 0x100, prog(1500, 5))], nonce=0x1234)
 add("two tables, high", 0, prog(0x45, 6), [("y", 0x7000, [7] * 5), ("x", 0x10, [9])], nonce=0x0102, high=True)
 blob = add("brass1-like: 1103 words and the exp table", 0, prog(1103, 7), [("y", 0x200, EXP)], nonce=0xBEEF)
+# and brass1 itself, as the page sends it: its words from src/dsp/brass1.ts and the computed table (R14 review)
+import os
+import re
+_src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "dsp", "brass1.ts")).read()
+BRASS1 = [int(w, 16) for w in re.findall(r"\b[0-9a-f]{6}\b", _src.split("words(`", 1)[1].split("`", 1)[0])]
+add("brass1 itself and the computed exp table", 0, BRASS1, [("y", 0x200, EXP)], nonce=0x5B03)
 
 refusals = []
 

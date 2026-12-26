@@ -89,7 +89,7 @@ export function dspRefusal(op: number, code: number): string {
   switch (code) {
     case 2: return "it refused the message's length. That is a fault of this page: please report it";
     case 3: return "it refused the address. That is a fault of this page: please report it";
-    case 5: return "the demo song is playing, or a menu is open: stop it and try again";
+    case 5: return "the demo song is playing: stop it and try again";
     case 6: return op === OP.stockDsp ? "its copy of the stock DSP program failed its check, so it changed nothing" : "it refused the DSP program (the program's check failed): nothing changed";
     case 7: return "the DSP did not answer. The stock sound stays cut off until \"Back to the stock sound\" or a power cycle";
     case 8: return "that program was used by an earlier load already: load it again";
@@ -611,13 +611,17 @@ export class Model {
       const code = e instanceof DspStop ? e.code : null;
       const op = e instanceof DspStop ? e.op : null;
       let running = this.dsp.running;
+      // on 3.0.05 op 09 closes a gate 0E opened BEFORE its own checks (mon.s x_load): a refused load with brass1 playing
+      // leaves brass1 running with the panel no longer reaching it (R14 review)
+      const closedIt = op === OP.load && code !== null && code !== 7 && code !== 8 && running === "brass1";
+      if (closedIt) running = "brass1-alone";
       if (op === OP.load && code === 7) running = "none";
       else if (op === OP.load && code === 8) running = "unknown";
       else if (op === OP.gate) running = code === 7 ? "none" : "brass1-alone";
       else if (sent09 && !(e instanceof DspStop)) running = "unknown"; // no answer, or the page was stopped, after 09 went out
-      const words = e instanceof DspStop ? e.message : e instanceof NoAnswer ? (sent09 ? "The unit did not answer the load." : "The unit stopped answering while the program was sent. Nothing was loaded.") : e instanceof Refused ? `Not sent: ${e.why}` : `It broke off: ${e instanceof Error ? e.message : e}.`;
+      const words = e instanceof DspStop ? e.message + (closedIt ? " brass1 still runs, but the panel, keys and MIDI no longer reach it: \"Back to the stock sound\" or loading again puts that right." : "") : e instanceof NoAnswer ? (sent09 ? "The unit did not answer the load." : "The unit stopped answering while the program was sent. Nothing was loaded.") : e instanceof Refused ? `Not sent: ${e.why}` : `It broke off: ${e instanceof Error ? e.message : e}.`;
       // a refusal of 09 for 02/03/05/06 comes before the unit changes anything
-      const unchanged = op === OP.load && code !== null && code !== 7 && code !== 8;
+      const unchanged = op === OP.load && code !== null && code !== 7 && code !== 8 && !closedIt;
       this.dspSet({ busy: "", step: "", running, error: words, safe: sent09 && !unchanged });
     } finally {
       keepBrokeOff(false);
@@ -633,11 +637,14 @@ export class Model {
       const r = await s.job("going back to the stock sound", (x) => x(stockRequest(), replyTo<Extract<Reply, { op: 0x0c }>>(OP.stockDsp), DSP_TIMEOUT_MS));
       if (r.op === "refused") {
         if (r.code === 9) return this.dspSet({ busy: "", step: "", running: "stock", result: "The stock sound runs already: nothing to do." });
-        return this.dspSet({ busy: "", step: "", running: r.code === 7 ? "none" : this.dsp.running, error: `The unit did not go back: ${dspRefusal(OP.stockDsp, r.code)}.${r.code === 7 ? " Switch the unit off and on: it starts with the stock sound." : ""}` });
+        // 0C closes a gate 0E opened before its own checks (mon.s x_stock), refused or not
+        const alone = r.code !== 7 && this.dsp.running === "brass1";
+        return this.dspSet({ busy: "", step: "", running: r.code === 7 ? "none" : alone ? "brass1-alone" : this.dsp.running, error: `The unit did not go back: ${dspRefusal(OP.stockDsp, r.code)}.${r.code === 7 ? " Switch the unit off and on: it starts with the stock sound." : alone ? " brass1 still runs, but the panel no longer reaches it; try again." : ""}` });
       }
       this.dspSet({ busy: "", step: "", running: "stock", result: "The stock sound is back, with the current program." });
     } catch (e) {
-      this.dspSet({ busy: "", step: "", running: "unknown", error: e instanceof Refused ? `Not sent: ${e.why}` : "The unit did not answer. Switch it off and on: it starts with the stock sound." });
+      // a Refused job never sent 0C: the state is as it was
+      this.dspSet({ busy: "", step: "", running: e instanceof Refused ? this.dsp.running : "unknown", error: e instanceof Refused ? `Not sent: ${e.why}` : "The unit did not answer. Switch it off and on: it starts with the stock sound." });
     }
   }
   forgetBrokeOff() {

@@ -457,9 +457,9 @@ export class DemoUnit extends Simulator implements Patch {
       case OP.load:
         return this.dspLoad(addr, n, ((payload[0] ?? 0) << 8) | (payload[1] ?? 0), no, out);
       case OP.stockDsp: {
+        if (v305) this.unopen(); // x_stock: before op_dsp_stock's own checks, as mon.s
         if (this.playing) return no(REFUSE.playing);
         if (n) return no(REFUSE.length);
-        if (v305) this.unopen();
         if (this.dsp === "stock") return no(REFUSE.notNow);
         this.setDsp("stock", null);
         return out(0x4c);
@@ -497,9 +497,9 @@ export class DemoUnit extends Simulator implements Patch {
   /** Op 09, as mon.s op_dsp_load and dspload.s dl_load: 05 while the demo plays, 02 with no nonce, then every check of the blob
    *  before anything changes (03, 02, 08, 06); then the magic cleared, the DSP reset and loaded, or 07 if it doesn't answer. */
   private dspLoad(addr: number, n: number, nonce: number, no: (c: number) => Uint8Array, out: (...b: number[]) => Uint8Array) {
+    if (this.firmware === "3.0.05") this.unopen(); // x_load: before op_dsp_load's own checks, as mon.s
     if (this.playing) return no(REFUSE.playing);
     if (!n) return no(REFUSE.length);
-    if (this.firmware === "3.0.05") this.unopen();
     const ram = new Uint8Array(Math.min(n, 0x4000));
     for (let i = 0; i < ram.length; i++) {
       const at = addr + i - STAGING.from;
