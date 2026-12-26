@@ -38,7 +38,7 @@ export function FirmwareView({ m }: { m: Model }) {
       <p class="dim">Our firmware: Novation's OS 2.1.02 plus a SysEx monitor that lets this page read the display and lights, press keys, turn knobs, and
         load DSP programs of our own. Your browser makes it from Novation's own file. About 5 minutes; the send itself takes about 72 seconds.</p>
       <nav class="steps" aria-label="Steps">
-        {FW_STEPS.map(([s, t]) => <button key={s} id={`fw-${s}`} class={s === step ? "on" : ""} aria-current={s === step ? "step" : undefined} onClick={() => m.fwGo(s)}>{t}</button>)}
+        {FW_STEPS.map(([s, t]) => <button key={s} id={`fw-${s}`} class={s === step ? "on" : ""} aria-current={s === step ? "step" : undefined} disabled={m.fwStepRefused(s)} onClick={() => m.fwGo(s)}>{t}</button>)}
       </nav>
       {m.isQuiet && <p class="note" id="quiet">While the unit may be in update mode the page sends nothing by itself, not even its regular check: only the file, when you press Send, and a single question when you press Check in step 8.</p>}
       <div class="card fwstep" id={`step-${step}`} tabIndex={-1}><Step m={m} step={step} /></div>

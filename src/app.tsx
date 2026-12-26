@@ -1,5 +1,6 @@
-/** The frame of the page: the name, the connection always in sight (W10), Notes off on every tab, the tabs, the panel on top,
- *  one view at a time, the demo box, and the links on every tab (W13, W14). The tabs follow the tabs pattern (arrow keys,
+/** The frame of the page: the name, the connection always in sight (W10), Notes off on every tab, the tabs, the panel on top
+ *  with the keys right under it, one view at a time, the demo box (under the panel on the tabs that have it, so the keys stay
+ *  in sight), and the links on every tab (W13, W14). The tabs follow the tabs pattern (arrow keys,
  *  one Tab stop) and the browser's history (Back goes to the tab before); a skip link jumps past the panel. */
 import type { ComponentType } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -34,7 +35,15 @@ export function Page({ m }: { m: Model }) {
     const pop = () => m.go(tabOfSlug(location.hash) ?? "Start", false);
     addEventListener("popstate", pop);
     const tick = setInterval(() => m.mode === "demo" && m.tell(), 300); // the demo unit's own display alternates, as the unit's does
-    return () => (removeEventListener("pagehide", bye), removeEventListener("popstate", pop), clearInterval(tick));
+    // another tab's job marks: one that ends, or whose tab went, is said as it changes
+    let marks = "";
+    const look = () => {
+      const now = JSON.stringify((["dsp", "fw", "store"] as const).map((w) => m.seen(w)));
+      if (now !== marks) (marks = now), m.tell();
+    };
+    const beat = setInterval(look, 2000);
+    addEventListener("storage", look);
+    return () => (removeEventListener("pagehide", bye), removeEventListener("popstate", pop), removeEventListener("storage", look), clearInterval(tick), clearInterval(beat));
   }, [m]);
   const View = VIEWS[m.tab];
   const s = m.session, phase = s?.status.phase;
@@ -85,17 +94,19 @@ export function Page({ m }: { m: Model }) {
       {m.isQuiet && m.tab !== "Firmware" && (
         <p class="note bar-note" id="quiet-away">The page sends nothing by itself just now: the Firmware steps are at update mode (steps 5 to 7), and a unit in update mode must hear nothing but the file.{" "}
           <button class="btn small" onClick={() => m.go("Firmware")}>Back to the Firmware steps</button>{" "}
-          <button class="btn small" id="not-update-mode" onClick={() => m.notInUpdateMode()}>It isn't in update mode: use it normally</button></p>
+          {m.canLeaveUpdateMode && <button class="btn small" id="not-update-mode" onClick={() => m.notInUpdateMode()}>It isn't in update mode: use it normally</button>}</p>
       )}
-      {m.mode === "demo" && <DemoBox m={m} />}
+      {m.mode === "demo" && !face && <DemoBox m={m} />}
       {face && (
         <section aria-label="The A-Station's front panel" id="panel">
           <PanelTried />
           <Face m={m} />
+          {/* G2: the keys right under the sound controls, in sight with them at 1280 by 768 */}
+          <div class="strip"><Keyboard m={m} compact={m.tab !== "Play"} /></div>
           <Readout m={m} />
-          {m.tab !== "Play" && <div class="strip"><Keyboard m={m} compact /></div>}
         </section>
       )}
+      {m.mode === "demo" && face && <DemoBox m={m} />}
       <main id="view" tabIndex={-1} aria-labelledby={`tab-${idOf(m.tab)}`}>
         <View m={m} />
       </main>
@@ -184,12 +195,37 @@ function BrokeOff({ m }: { m: Model }) {
           {m.tab !== "Voices (DSP)" && <><button class="btn small" onClick={() => m.go("Voices (DSP)")}>The Voices tab</button>{" "}</>}
           <button class="btn small" id="dsp-broke-off-ok" onClick={() => m.forgetBrokeOff("dsp")}>Understood</button></p>
       )}
+      {(["dsp", "fw", "store"] as const).some((w) => m.seen(w).elsewhere) && (
+        <p class="note bar-note" id="job-elsewhere">Another tab of this page is running a job in this browser ({(["dsp", "fw", "store"] as const).filter((w) => m.seen(w).elsewhere).map((w) => JOB_WORDS[w]).join(", ")}): leave that tab open until it ends. This tab says so if it breaks off.</p>
+      )}
+      <StoreBrokeOff m={m} />
       {m.fwBrokeOff && (
         <p class="warn bar-note" id="fw-broke-off">A firmware send broke off before it finished (the tab was closed or reloaded, or another unit was started, during it). A send that stops part-way writes nothing: the unit still has its old OS. Switch it off, and start again from update mode.{" "}
           <button class="btn small" onClick={() => (m.fwGo("mode"), m.go("Firmware"))}>Firmware, step 5</button>{" "}
           <button class="btn small" id="fw-broke-off-ok" onClick={() => m.forgetBrokeOff("fw")}>Understood</button></p>
       )}
     </>
+  );
+}
+
+const JOB_WORDS = { dsp: "a DSP load", fw: "a firmware send", store: "a store into the unit's memory" } as const;
+
+/** A store cut off by a closed or reloaded tab, or another unit started: what may have been written, and where the backup is. */
+function StoreBrokeOff({ m }: { m: Model }) {
+  const k = m.storeBrokeOff;
+  if (!k) return null;
+  const slot = typeof k.slot === "number" ? k.slot : null, bank = typeof k.bank === "number" ? k.bank : null;
+  const what = slot !== null ? `program ${slot}` : bank !== null ? `bank ${bank}` : "the unit's memory";
+  const backup = typeof k.backup === "string" ? k.backup : null;
+  const where = slot !== null ? `read program ${slot}` : bank !== null ? `save bank ${bank} to a file` : "read the programs";
+  const again = slot !== null ? `store it into ${slot}` : bank !== null ? `store its bank into bank ${bank}` : "store it again";
+  return (
+    <p class="warn bar-note" id="store-broke-off">A store into {what} broke off before it finished (the tab was closed or reloaded, or another unit was started, during it).{" "}
+      {!backup ? "It stopped while the page was still reading what was there, before any backup was offered: nothing was written."
+        : !k.storing ? <>It stopped before anything was stored: nothing was written. The backup <b>{backup}</b> was offered; if your browser saved it, it is in your downloads.</>
+        : <>Some of it may have been written: on the Sounds tab, {where} to see. What was there before is in the backup <b>{backup}</b>, in your downloads if your browser saved it: keep it. To put it back, choose that file on the Sounds tab and {again}.</>}{" "}
+      {m.tab !== "Sounds" && <><button class="btn small" onClick={() => m.go("Sounds")}>The Sounds tab</button>{" "}</>}
+      <button class="btn small" id="store-broke-off-ok" onClick={() => m.forgetBrokeOff("store")}>Understood</button></p>
   );
 }
 

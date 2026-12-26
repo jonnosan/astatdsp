@@ -1,10 +1,9 @@
-/** G2: played at once, keys on screen and on the computer's keyboard right under the panel (Keyboard.tsx; the computer's keys
- *  work on every tab with the panel). The sound's settings in words, in the sections of the mock-up. Notes off is in the
+/** G2: played at once, keys on screen and on the computer's keyboard right under the panel (app.tsx and Keyboard.tsx: the
+ *  full keys on this tab, a compact strip on the others; the computer's keys work on every tab with the panel). The sound's settings in words, in the sections of the mock-up. Notes off is in the
  *  header, on every tab. */
 import type { Model } from "../model.js";
 import { KNOBS, factoryName, type KnobDef } from "../params.js";
 import { Untested } from "./bits.js";
-import { Keyboard } from "./Keyboard.js";
 
 export function PlayView({ m }: { m: Model }) {
   const why = m.cantSend;
@@ -22,8 +21,7 @@ export function PlayView({ m }: { m: Model }) {
           <label>Velocity <input type="range" id="velocity" min={1} max={127} value={m.velocity} onInput={(e) => ((m.velocity = Number(e.currentTarget.value)), m.tell())} /> {m.velocity}</label>
         </div>
         {why && <p class="dim" id="play-why">{why}</p>}
-        <Keyboard m={m} />
-        <p class="dim small">Held notes are let go by Notes off, when the window loses the keyboard, when you go to a tab without the panel, and when the tab closes. A key pressed while a button or field has the keyboard goes to it: click the keys on screen first.</p>
+        <p class="dim small">Held notes are let go by Notes off, when the window loses the keyboard, when you go to a tab without the panel, and when the tab closes. The letters play wherever the focus is, except while a field that takes typing has it (a number box, a list, the velocity slider): there they go to the field.</p>
       </div>
       <div class="grid">
         <div class="card">

@@ -25,6 +25,7 @@ import { BRASS1 } from "./dsp/brass1.js";
 import { EXP_ADDR, expTable, stageBlob } from "./dsp/blob.js";
 import { checkStock, demoFile, fileVersion, isDemoFile, makeFirmware, messagesOf, sendPaced, sha256 } from "./fwbridge.js";
 import { Echoes } from "./echo.js";
+import { DSP_KEY, FW_KEY, Marks, STORE_KEY, type Mark, type Seen } from "./marks.js";
 import { describer } from "./meaning.js";
 import { KNOBS, NO_SELECTION, PROGRAM_BYTES, SWITCHES, mix12, mixFromLevels, switchKey, type KnobDef, type Selection } from "./params.js";
 import { Synth } from "./sound.js";
@@ -103,10 +104,10 @@ export function dspRefusal(op: number, code: number): string {
     default: return `refusal code ${code}`;
   }
 }
-const DSP_KEY = "astatdsp:dsp-job";
-/** A firmware send under way: kept until the send ends while the page is still connected, so that a send cut off by a closed
- *  or reloaded tab, or by another unit started, is said at the next visit. */
-const FW_KEY = "astatdsp:fw-send";
+/** The marks of jobs under way (marks.ts): kept until the job ends while the page is still with it, so that one cut off by a
+ *  closed or reloaded tab, or by another unit started, is said at the next visit. A DSP load, a firmware send, a store. */
+export type MarkWhat = "dsp" | "fw" | "store";
+const MARK_KEYS: Record<MarkWhat, string> = { dsp: DSP_KEY, fw: FW_KEY, store: STORE_KEY };
 /** Voices on a unit that doesn't answer the page: Novation's OS never does. */
 export const NEEDS_3005 = "Needs OS 3.0.05: see the Firmware tab. The unit doesn't answer this page's questions, as with Novation's OS.";
 export const DSP_SAFE = "The unit is safe: nothing is written to its flash. A power cycle, or \"Back to the stock sound\", brings the stock sound back.";
@@ -170,11 +171,8 @@ export class Model {
   message = "";
   fw: { step: FwStep; file: FwFile | null; busy: string; error: string; done: number; total: number; msLeft: number; result: string; refused: { name: string; stock: boolean } | null } = { step: "for-me", file: null, busy: "", error: "", done: 0, total: 0, msLeft: 0, result: "", refused: null };
   dsp: DspJob = { running: "unknown", busy: "", step: "", done: 0, total: 0, error: "", safe: false, result: "" };
-  /** a DSP load broke off in this browser (the tab closed or reloaded, or another unit started, during it): said until the
-   *  owner says Understood */
-  dspBrokeOff = readFlag(DSP_KEY);
-  /** a firmware send broke off in this browser, the same way */
-  fwBrokeOff = readFlag(FW_KEY);
+  /** the marks of jobs under way, shared by the page's tabs in this browser */
+  readonly marks = new Marks();
   /** a new session asked for while a job runs: the page asks first (in the page, not a browser dialog) */
   switchAsk: { job: string; what: string; go: () => void } | null = null;
   /** while the unit may be in update mode (steps 5 to 7): nothing goes out by itself, not even a ping */
@@ -212,6 +210,23 @@ export class Model {
     this.tell();
   }
   /** whether the message coming in now is the port handing back one the page sent */
+  /** A job of that kind that broke off in this browser (the tab closed or reloaded, or another unit started, during it), said
+   *  until the owner says Understood; and one another tab of the page is running now. */
+  seen(what: MarkWhat): Seen {
+    return this.marks.seen(MARK_KEYS[what]);
+  }
+  /** a DSP load broke off */
+  get dspBrokeOff(): boolean {
+    return !!this.seen("dsp").broke;
+  }
+  /** a firmware send broke off */
+  get fwBrokeOff(): boolean {
+    return !!this.seen("fw").broke;
+  }
+  /** a store broke off: which slot or bank, and how far it got */
+  get storeBrokeOff(): Mark | null {
+    return this.seen("store").broke;
+  }
   get echoing() {
     return this.echoIn;
   }
@@ -252,7 +267,14 @@ export class Model {
   private askFirst(what: string, go: () => void): boolean {
     const job = this.jobNow;
     if (!job) return false;
-    this.switchAsk = { job, what, go: () => ((this.switchAsk = null), go()) };
+    // the job asked about may have ended and another begun meanwhile: then that one is named, and asked about, first
+    const again = () => {
+      this.switchAsk = null;
+      const now = this.jobNow;
+      if (now && now !== job && this.askFirst(what, go)) return;
+      go();
+    };
+    this.switchAsk = { job, what, go: again };
     this.tell();
     return true;
   }
@@ -521,13 +543,28 @@ export class Model {
     s.port.send(noteOff(this.channel, note));
     this.tell();
   }
-  /** Notes off: every note the page holds let go, every held key let go, and CC 123 (all notes off) on the channel. */
+  /** Notes off: every note the page holds let go, every held key let go, and CC 123 (all notes off) on the channel. Nothing
+   *  goes out while the unit may be in update mode or the firmware is being sent. */
   notesOff() {
     const s = this.session;
     this.keys?.releaseAll();
-    if (s && !this.quietEnd && s.status.phase !== "closed" && s.status.phase !== "unplugged") {
+    if (s && !this.quietEnd && this.fw.busy !== "sending" && s.status.phase !== "closed" && s.status.phase !== "unplugged") {
       for (const n of this.notes) s.port.send(noteOff(this.channel, n));
       s.port.send(allNotesOff(this.channel));
+    }
+    this.notes.clear();
+    this.unit?.sound?.allOff(this.unit);
+    this.tell();
+  }
+  /** The window lost the keyboard: the notes the page itself started are let go. They go out (note-offs, no CC 123) only
+   *  while our firmware answers and no job holds the controls; otherwise they are let go here only (a job's own Notes off
+   *  came before it, and nothing else may go out by itself). */
+  blurOff() {
+    const s = this.session;
+    const send = !!s && this.linked && !this.quietEnd && !this.fw.busy && !this.dsp.busy && !this.sounds.busy && !s.busy.holds("controls") && !s.busy.holds("job");
+    if (send) {
+      this.keys?.releaseAll();
+      for (const n of this.notes) s.port.send(noteOff(this.channel, n));
     }
     this.notes.clear();
     this.unit?.sound?.allOff(this.unit);
@@ -550,14 +587,27 @@ export class Model {
   get gapMs() {
     return this.mode === "demo" ? DEMO_GAP_MS : FIRMWARE_GAP_MS;
   }
-  fwGo(step: FwStep) {
+  /** A firmware step. While the firmware is being sent (or the file checked, or the unit asked) only a step that keeps the
+   *  page quiet is taken: the unit may be writing its flash. Whether the step was taken. */
+  fwGo(step: FwStep): boolean {
+    if (this.fwStepRefused(step)) return false;
     this.fw = { ...this.fw, step, error: "" };
     this.quiet(QUIET_STEPS.has(step));
     this.tell();
+    return true;
+  }
+  /** Whether going to `step` now would end the page's quiet while the firmware is being sent. */
+  fwStepRefused(step: FwStep): boolean {
+    return (this.fw.busy === "sending" || (!!this.fw.busy && this.isQuiet)) && !QUIET_STEPS.has(step);
+  }
+  /** Whether the owner may say the unit isn't in update mode: only at step 5, before anything is sent. */
+  get canLeaveUpdateMode() {
+    return this.fw.step === "mode" && !this.fw.busy;
   }
   /** The owner says the unit is not in update mode: the firmware steps back to the start, and the page reads the unit again. */
   notInUpdateMode() {
-    this.fwGo("for-me");
+    if (!this.canLeaveUpdateMode) return false;
+    return this.fwGo("for-me");
   }
   /** Steps 5 to 7: the unit may be in its boot loader, which must hear nothing but the file. Polling and pings wait until the
    *  owner says the unit is back (step 8's check). */
@@ -612,7 +662,7 @@ export class Model {
     const end = s.busy.begin("sending the firmware: leave the tab open and the unit on", { job: true });
     const stop = new AbortController();
     this.abortSend = stop;
-    keepFlag(FW_KEY, true);
+    this.marks.begin(FW_KEY);
     this.fw = { ...this.fw, busy: "sending", error: "", done: 0, total: f.messages, msLeft: f.messages * this.gapMs, result: "" };
     this.tell();
     try {
@@ -622,15 +672,15 @@ export class Model {
         onProgress: (done, total, msLeft) => ((this.fw = { ...this.fw, done, total, msLeft }), this.tell()),
       });
       this.fw = { ...this.fw, busy: "", result: "sent", step: "restart" };
+      if (this.session === s) this.quiet(true); // the unit writes its flash now: still nothing by itself until step 8
     } catch (e) {
       const stopped = stop.signal.aborted;
       this.fw = { ...this.fw, busy: "", result: stopped ? "stopped" : "failed", error: stopped ? "Stopped. A send that stops part-way writes nothing: the unit still has its old OS. Start again from update mode (step 5)." : `The send broke off: ${e instanceof Error ? e.message : e}. Nothing is written by a send that stops part-way: switch the unit off and start again from update mode (step 5).` };
     } finally {
       this.abortSend = null;
       end();
-      // cut off by the page itself going (tab closed or reloaded, another unit started): the record stays, and is said
-      if (this.session === s) keepFlag(FW_KEY, false);
-      else this.fwBrokeOff = true;
+      // cut off by the page itself going (tab closed or reloaded, another unit started): stop() kept the record, and it is said
+      if (this.session === s) this.marks.end(FW_KEY);
       this.tell();
     }
   }
@@ -717,7 +767,7 @@ export class Model {
     this.notesOff();
     this.dspSet({ busy: "load", step: "Sending brass1 to the unit's memory…", done: 0, total: pieces, error: "", safe: false, result: "" });
     let sent09 = false;
-    keepFlag(DSP_KEY, true);
+    this.marks.begin(DSP_KEY);
     try {
       await s.job("loading brass1 into the DSP: leave the tab open and the unit on", async (x) => {
         for (let i = 0; i < pieces; i++) {
@@ -754,9 +804,9 @@ export class Model {
       const unchanged = op === OP.load && code !== null && code !== 7 && code !== 8 && !closedIt;
       this.dspSet({ busy: "", step: "", running, error: words, safe: sent09 && !unchanged });
     } finally {
-      // cut off by the page itself going (tab closed or reloaded, another unit started): the record stays, and is said
-      if (this.session === s) keepFlag(DSP_KEY, false);
-      else (this.dspBrokeOff = true), this.tell();
+      // cut off by the page itself going (tab closed or reloaded, another unit started): stop() kept the record, and it is said
+      if (this.session === s) this.marks.end(DSP_KEY);
+      else this.tell();
     }
   }
   /** Op 0C: the stock DSP program and the current sound back, without switching off (it closes a gate 0E opened first). */
@@ -780,15 +830,16 @@ export class Model {
       this.dspSet({ busy: "", step: "", running: e instanceof Refused ? this.dsp.running : "unknown", error: e instanceof Refused ? `Not sent: ${e.why}` : "The unit did not answer. Switch it off and on: it starts with the stock sound." });
     }
   }
-  forgetBrokeOff(what: "dsp" | "fw" = "dsp") {
-    if (what === "dsp") (this.dspBrokeOff = false), keepFlag(DSP_KEY, false);
-    else (this.fwBrokeOff = false), keepFlag(FW_KEY, false);
+  /** Understood: the record of a job that broke off goes (not one another tab is running now). */
+  forgetBrokeOff(what: MarkWhat = "dsp") {
+    this.marks.forget(MARK_KEYS[what]);
     this.tell();
   }
 
   // ---- leaving
 
   stop() {
+    this.marks.cutAll(); // a job running now is cut off: said now and at the next visit
     this.abortSend?.abort();
     this.sounds?.reset();
     this.keys?.releaseAll();
@@ -824,7 +875,7 @@ export class Model {
   }
   /** The tab is closing: held keys and notes let go at once. */
   leaving() {
-    if (this.linked && !this.quietEnd) {
+    if (this.linked && !this.quietEnd && this.fw.busy !== "sending") {
       this.keys?.releaseAtOnce();
       for (const n of this.notes) this.session?.port.send(noteOff(this.channel, n));
       this.session?.port.send(allNotesOff(this.channel));
@@ -870,22 +921,6 @@ function randomNonce() {
   globalThis.crypto.getRandomValues(b);
   return b[0] ?? 0;
 }
-/** A job under way (a DSP load, a firmware send), kept in the browser so that one cut off is mentioned at the next visit. */
-function keepFlag(key: string, on: boolean) {
-  try {
-    if (on) localStorage.setItem(key, String(Date.now()));
-    else localStorage.removeItem(key);
-  } catch {
-    /* not kept: nothing said next time */
-  }
-}
-function readFlag(key: string) {
-  try {
-    return !!globalThis.localStorage?.getItem(key);
-  } catch {
-    return false;
-  }
-}
 function readChannel() {
   try {
     const n = Number(globalThis.localStorage?.getItem("astatdsp:channel"));
@@ -900,4 +935,4 @@ export function useModel(m: Model) {
   const [, again] = useReducer((n: number) => n + 1, 0);
   useEffect(() => m.subscribe(() => again(0)), [m]);
 }
-export { NO_SELECTION, isDemoFile };
+export { NO_SELECTION, isDemoFile, DSP_KEY, FW_KEY, STORE_KEY };

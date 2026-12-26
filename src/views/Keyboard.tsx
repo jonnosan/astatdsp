@@ -1,22 +1,14 @@
 /** G2: played at once, on every tab with the panel. The computer's keys (one handler for the page, playkeys.ts) and the keys on
- *  screen, each labelled with its computer key and the Cs with their names; a slide across the keys plays each in turn. A key
- *  meant for a focused button, field or control is left to it. Everything held is let go when the keys go away. */
+ *  screen, each labelled with its computer key and the Cs with their names; a slide across the keys plays each in turn. The
+ *  letters play wherever the focus is (a tab, a button, a knob, a key), except in a field that takes typing (a text or number
+ *  box, a list, a slider). Everything held is let go when the keys go away. */
 import { useEffect, useRef } from "preact/hooks";
 import type { Model } from "../model.js";
 import { noteName } from "../meaning.js";
-import { ComputerKeys, keyFor } from "../playkeys.js";
+import { ComputerKeys, focusTakes, keyFor } from "../playkeys.js";
 
 const BLACK = new Set([1, 3, 6, 8, 10]);
 const WHITE_W = 40;
-
-/** Whether a key pressed with focus on `t` belongs to that element (a field, a button, a link, a control of the panel). */
-export function focusTakes(t: EventTarget | null): boolean {
-  const el = t as (HTMLElement & { closest?: (s: string) => Element | null }) | null;
-  if (!el || typeof el.closest !== "function") return false;
-  if (el.closest("[data-playkeys]")) return false;
-  if (el.isContentEditable) return true;
-  return !!el.closest("input, select, textarea, button, a[href], summary, [role=tab], [role=button], [role=slider], [role=dialog], [role=alertdialog]");
-}
 
 /** The page's computer keys, while `on` (a tab with the panel). Let go of everything when they stop. */
 export function usePlayKeys(m: Model, on: boolean) {
@@ -28,7 +20,8 @@ export function usePlayKeys(m: Model, on: boolean) {
       if (keys.down(e.key, e.repeat)) e.preventDefault();
     };
     const up = (e: KeyboardEvent) => keys.up(e.key); // always: a note started here must end, wherever the focus went since
-    const blur = () => (keys.releaseAll(), m.notesOff());
+    // the notes the page started let go (sent only while linked and no job holds the controls); then the keys forget them
+    const blur = () => (m.blurOff(), keys.releaseAll());
     addEventListener("keydown", down);
     addEventListener("keyup", up);
     addEventListener("blur", blur);

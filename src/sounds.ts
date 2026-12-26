@@ -20,6 +20,7 @@ import {
   DUMP, GLOBAL, PROGRAM_LEN, StoreRefused, USER_FROM, afterTaking, differ, dumpRequest, programChange, programRequest, readDump, soundMessage, storeMessage,
   type Version,
 } from "./device.js";
+import { STORE_KEY } from "./marks.js";
 import { checkFile, programsFile, soundFile, type FileCheck, type FileSound } from "./files.js";
 import type { Model } from "./model.js";
 import { VERSION } from "./unit.js";
@@ -332,6 +333,9 @@ export class Sounds {
   askShown(slot: number) {
     const sh = this.shown;
     if (!sh) return;
+    // a slot refused leaves the file chosen before as it was: what is shown becomes the file only once the question is shown
+    const no = slotRefused(slot);
+    if (no) return this.tell({ error: no });
     const data = sh.program === null ? soundFile(sh.data, sh.version) : programsFile([{ program: sh.program, data: sh.data, version: sh.version }]);
     this.file = checkFile(sh.program === null ? "the current sound, as read" : `program ${sh.program}, as read`, data);
     this.askSlot(0, slot);
@@ -353,7 +357,8 @@ export class Sounds {
   }
   /** Ask before storing: the confirm names the slot and what is overwritten. */
   askSlot(sound: number, slot: number) {
-    if (!(Number.isInteger(slot) && slot >= USER_FROM && slot <= 499)) return this.tell({ error: slot >= 100 && slot < USER_FROM ? `Program ${slot} is in a factory bank (100 to 299): this page never stores there. Choose 300 to 499.` : "Choose a program from 300 to 499." });
+    const no = slotRefused(slot);
+    if (no) return this.tell({ error: no });
     this.ask = { kind: "slot", sound, slot };
     this.tell({ error: "", result: "" });
   }
@@ -379,14 +384,16 @@ export class Sounds {
     const s = f.sounds[a.sound];
     if (!s) return;
     this.ask = null;
-    await this.hold(`storing into program ${a.slot}: leave the tab open`, true, async () => {
+    await this.hold(`storing into program ${a.slot}: leave the tab open`, true, () => this.marked({ slot: a.slot }, async () => {
       const msg = storeMessage(a.slot, s.data, s.version); // refuses a factory slot before anything goes out
       await this.protectOff();
       this.tell({ result: `Reading program ${a.slot} first, to save it…` });
       const old = await this.stopSays("Stopped before storing: nothing was written.", () => this.readOne(a.slot));
       const backup = this.backup(String(a.slot), `program ${a.slot} as it was before the store`, programsFile([{ program: a.slot, ...old }]));
+      this.m.marks.update(STORE_KEY, { backup });
       await this.backupKept(backup);
       this.check(`Stopped before storing: nothing was written. What was in program ${a.slot} is in ${this.keep(backup)}.`);
+      this.m.marks.update(STORE_KEY, { storing: true });
       let r: number[];
       try {
         r = await this.storeOne(a.slot, msg, s);
@@ -395,7 +402,7 @@ export class Sounds {
       }
       if (r.length) throw new NotTaken(`Program ${a.slot} read back different from the file in ${r.length} byte${r.length === 1 ? "" : "s"} (${r.slice(0, 6).join(", ")}${r.length > 6 ? ", …" : ""}): the unit took the message but did not store it as sent. Is memory protect off? Try again. What was there before is in ${this.keep(backup)}.`);
       this.tell({ result: `Stored as program ${a.slot}, and read back the same. What was there is in ${this.keep(backup)}.` });
-    });
+    }));
   }
   /** A whole bank of the file into bank 3 or 4: its 100 programs backed up first, then each stored and read back. */
   async storeBank() {
@@ -404,12 +411,13 @@ export class Sounds {
     const src = Array.from({ length: 100 }, (_, p) => f.sounds.find((x) => x.program === a.from * 100 + p));
     if (src.some((x) => !x)) return this.tell({ error: `The file doesn't hold all of bank ${a.from}.` });
     this.ask = null;
-    await this.hold(`storing bank ${a.to}: leave the tab open and the unit on`, true, async () => {
+    await this.hold(`storing bank ${a.to}: leave the tab open and the unit on`, true, () => this.marked({ bank: a.to }, async () => {
       const msgs = src.map((s, p) => storeMessage(a.to * 100 + p, s!.data, s!.version));
       await this.protectOff();
       this.tell({ result: `Backing up bank ${a.to} first…` });
       const old = await this.stopSays("Stopped while backing up: nothing was written, and no file was made.", () => this.readMany(Array.from({ length: 100 }, (_, p) => a.to * 100 + p)));
       const backup = this.backup(`bank-${a.to}`, `bank ${a.to} as it was before the store`, programsFile(old));
+      this.m.marks.update(STORE_KEY, { backup });
       await this.backupKept(backup);
       this.bulk = SOUND_GROUPS.store;
       this.tell({ result: `Storing, each program read back…`, done: 0, total: 100 });
@@ -425,6 +433,7 @@ export class Sounds {
       };
       for (let p = 0; p < 100; p++) {
         this.check(p ? `You stopped it. ${where(p, false)}` : `Stopped before storing: nothing was written. ${this.keep(backup)} holds bank ${a.to}.`);
+        if (p === 0) this.m.marks.update(STORE_KEY, { storing: true });
         let r: number[];
         try {
           r = await this.storeOne(at(p), msgs[p]!, src[p]!);
@@ -436,7 +445,18 @@ export class Sounds {
       }
       if (wrong.length) throw new NotTaken(`${wrong.length} of 100 programs read back different from the file (${wrong.slice(0, 8).join(", ")}${wrong.length > 8 ? ", …" : ""}). ${this.keep(backup)} holds the bank as it was.`);
       this.tell({ result: `Bank ${a.to} stored from bank ${a.from} of the file, all 100 read back the same. ${this.keep(backup)} holds it as it was.` });
-    });
+    }));
+  }
+  /** A store's mark (marks.ts), so that one cut off by a closed or reloaded tab is said at the next visit with where its
+   *  backup is. It goes when the store ends with the page still on the same unit. */
+  private async marked<T>(what: Record<string, unknown>, fn: () => Promise<T>): Promise<T> {
+    const s = this.m.session;
+    this.m.marks.begin(STORE_KEY, what);
+    try {
+      return await fn();
+    } finally {
+      if (this.m.session === s) this.m.marks.end(STORE_KEY);
+    }
   }
   /** Store one program and read it back (L4: accepted is not applied); the bytes that differ. Stop ends its waits. */
   private async storeOne(n: number, msg: Uint8Array, s: FileSound) {
@@ -464,5 +484,10 @@ export class Sounds {
   }
 }
 
+/** Why a program can't be stored into (only 300 to 499), or "". */
+export function slotRefused(slot: number): string {
+  if (Number.isInteger(slot) && slot >= USER_FROM && slot <= 499) return "";
+  return slot >= 100 && slot < USER_FROM ? `Program ${slot} is in a factory bank (100 to 299): this page never stores there. Choose 300 to 499.` : "Choose a program from 300 to 499.";
+}
 export const PROTECT_ON = "Memory protect is on, so the unit would not store anything. To turn it off at the unit: press SELECT (mode) until the UTILITY light is lit, press + (the display shows it unprotected), then press SELECT (mode) until the PROGRAM light is lit again (leaving the mode keeps the setting). Then store again: the page reads the setting first.";
 export { PROGRAM_LEN, GLOBAL };

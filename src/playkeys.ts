@@ -1,7 +1,8 @@
 /** The computer's keys as a keyboard (G2), on every tab that has the panel: Z to M and Q to U play two octaves from the
  *  page's octave, − and = move the octave. Each key remembers the note it started, so the octave changing while a key is
  *  held can't leave a note on (its key-up ends the note it began), and everything held is let go when the keys stop being
- *  heard (a tab without the panel, the window losing the keyboard). No DOM here: the view hands it the keys. */
+ *  heard (a tab without the panel, the window losing the keyboard). No DOM here: the view hands it the keys, and the element
+ *  that has the focus to `focusTakes`. */
 export const LOWER = "zsxdcvgbhnjm", UPPER = "q2w3e4r5t6y7u";
 
 /** The computer key for the i-th note from the octave's C (0 to 24), or "". */
@@ -61,4 +62,26 @@ export class ComputerKeys {
   get holding() {
     return this.held.size;
   }
+}
+
+/** The parts of an element `focusTakes` looks at (a DOM element has them). */
+export interface Focused {
+  tagName?: string;
+  isContentEditable?: boolean;
+  getAttribute?: (name: string) => string | null;
+}
+/** Input types that take no typing: a letter pressed there is the keys'. */
+const NO_TYPING = new Set(["button", "submit", "reset", "checkbox", "radio", "file", "image", "color"]);
+/** Whether a key pressed with focus on `t` belongs to that element: a field that takes typing (a text or number box, a text
+ *  area, a list, an editable part, a range slider). On a tab, a button, a link, a knob or a key of the panel the letters
+ *  play notes. */
+export function focusTakes(t: unknown): boolean {
+  const el = t as Focused | null;
+  if (!el || typeof el !== "object") return false;
+  if (el.isContentEditable) return true;
+  const tag = (el.tagName ?? "").toLowerCase();
+  if (tag === "textarea" || tag === "select") return true;
+  if (tag !== "input") return false;
+  const type = (el.getAttribute?.("type") ?? "text").toLowerCase();
+  return !NO_TYPING.has(type);
 }

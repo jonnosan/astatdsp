@@ -4,8 +4,10 @@
  *
  *  - The display and the lights are what op 07 last read; until then they are drawn dark and say "not read".
  *  - The LFO light and the phones socket are drawn and marked: the page can't read the one and has nothing to do with the other.
- *  - Knobs turn by drag (up or right; on a touch screen up only, so a sideways swipe scrolls the panel), the mouse wheel over
- *    them, arrow keys; Shift for fine steps. Switches by click or arrows. A knob not read yet is drawn without its pointer.
+ *  - Knobs turn by drag (up or right; on a touch screen up and down only, and a sideways swipe on a knob scrolls the panel, done
+ *    here: the knob takes the whole touch, touch-action none, as touch-action on an SVG part isn't kept by every browser), the
+ *    mouse wheel over a knob that has the focus (so that scrolling the page over the panel scrolls it), arrow keys; Shift for
+ *    fine steps. Switches by click or arrows. A knob not read yet is drawn without its pointer.
  *  - On a real unit the switches are dimmed: their events aren't traced yet, so the page can't move them. A control the DSP
  *    program running doesn't read (brass1) is dimmed, with the reason.
  *  - Below WIDE_PX the panel is drawn in two rows (oscillators and to the left, then mixer, filter and envelopes), so that it
@@ -39,6 +41,9 @@ const ROW_GAP = 16;
 /** From this width, one row: the print is then at least as big as two rows' at 1280 px. */
 export const WIDE_PX = 2240;
 
+/** Whether the mouse wheel over `knob` turns it: only while it has the focus. */
+export const wheelTurns = (knob: unknown, focused: unknown) => !!knob && knob === focused;
+
 function useWide() {
   const q = typeof matchMedia === "function" ? matchMedia(`(min-width: ${WIDE_PX}px)`) : null;
   const [wide, setWide] = useState(!!q?.matches);
@@ -56,6 +61,20 @@ export function Face({ m }: { m: Model }) {
   const read = !!p;
   const two = !useWide();
   const [x, y, w, h] = panel.view;
+  const svg = useRef<SVGSVGElement>(null);
+  // a touch that begins on a knob is the knob's: the browser neither scrolls nor zooms for it (the knob scrolls the panel
+  // sideways itself); listeners that may cancel, as Preact's are passive for touch
+  useEffect(() => {
+    const el = svg.current;
+    if (!el) return;
+    const mine = (e: TouchEvent) => {
+      const t = e.target as Element | null;
+      if (t && typeof t.closest === "function" && t.closest(".control.knob") && e.cancelable) e.preventDefault();
+    };
+    el.addEventListener("touchstart", mine, { passive: false });
+    el.addEventListener("touchmove", mine, { passive: false });
+    return () => (el.removeEventListener("touchstart", mine), el.removeEventListener("touchmove", mine));
+  }, []);
   const lit = (bit: number) => !!p && !((p.pbdr >> bit) & 1);
   // two rows: what lies right of SPLIT is moved down a row and left by SPLIT
   const at = (px: number) => (two && px >= SPLIT ? `translate(${-SPLIT} ${h + ROW_GAP})` : undefined);
@@ -72,7 +91,7 @@ export function Face({ m }: { m: Model }) {
     <>
     <p class="dim small facehint" id="face-hint">Swipe the panel sideways to see all of it.</p>
     <div class={`facewrap ${two ? "two" : "one"}`}>
-      <svg class={`face ${two ? "two" : "one"} ${m.linked ? "" : "unlinked"}`} viewBox={vb} role="group" aria-label="A-Station front panel">
+      <svg ref={svg} class={`face ${two ? "two" : "one"} ${m.linked ? "" : "unlinked"}`} viewBox={vb} role="group" aria-label="A-Station front panel">
         <defs>
           <clipPath id="row-a"><rect x={0} y={0} width={SPLIT} height={h} /></clipPath>
           <clipPath id="row-b"><rect x={SPLIT} y={0} width={w - SPLIT} height={h} /></clipPath>
@@ -195,7 +214,8 @@ function KnobView({ k, d, m }: { k: P["knobs"][number]; d: KnobDef; m: Model }) 
   const v = m.valueOf(d);
   const known = v !== null;
   const val = v ?? 64;
-  const drag = useRef<{ y: number; x: number; v: number; touch: boolean } | null>(null);
+  /** a drag: where it began, and for a touch which way it goes once it has moved (up and down turns, sideways scrolls) */
+  const drag = useRef<{ y: number; x: number; v: number; touch: boolean; axis: "" | "x" | "y"; lastX: number } | null>(null);
   const set = (n: number) => m.turn(d, n);
   const angle = -135 + (270 * val) / 127;
   const t = ((angle - 90) * Math.PI) / 180, r = k.r;
@@ -207,18 +227,33 @@ function KnobView({ k, d, m }: { k: P["knobs"][number]; d: KnobDef; m: Model }) 
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         const touch = e.pointerType !== "mouse";
-        // a touch keeps its capture only once it moves up or down: a sideways swipe is the browser's (pan-x), and scrolls
-        if (!touch) e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { y: e.clientY, x: e.clientX, v: val, touch };
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        drag.current = { y: e.clientY, x: e.clientX, v: val, touch, axis: touch ? "" : "y", lastX: e.clientX };
       }}
       onPointerMove={(e) => {
         const g = drag.current;
         if (!g) return;
-        if (g.touch && Math.abs(e.clientX - g.x) > Math.abs(e.clientY - g.y)) return;
-        set(g.v + (g.y - e.clientY + (g.touch ? 0 : (e.clientX - g.x) * 0.6)) / (e.shiftKey ? 6 : 1.5));
+        if (g.touch) {
+          const dx = e.clientX - g.x, dy = e.clientY - g.y;
+          if (!g.axis) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+            g.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+            g.y = e.clientY; // the turn starts from here, so the first steps don't jump
+          }
+          if (g.axis === "x") {
+            const wrap = (e.currentTarget as Element).closest(".facewrap");
+            if (wrap) wrap.scrollLeft -= e.clientX - g.lastX;
+            g.lastX = e.clientX;
+            return;
+          }
+          return set(g.v + (g.y - e.clientY) / (e.shiftKey ? 6 : 1.5));
+        }
+        set(g.v + (g.y - e.clientY + (e.clientX - g.x) * 0.6) / (e.shiftKey ? 6 : 1.5));
       }}
-      onPointerUp={() => (drag.current = null)} onPointerCancel={() => (drag.current = null)} onPointerLeave={(e) => e.pointerType !== "mouse" && (drag.current = null)}
+      onPointerUp={() => (drag.current = null)} onPointerCancel={() => (drag.current = null)}
       onWheel={(e) => {
+        // only a knob that has the focus: otherwise the wheel scrolls the page, as over anything else
+        if (!wheelTurns(e.currentTarget, typeof document === "undefined" ? null : document.activeElement)) return;
         e.preventDefault();
         set(val - Math.sign(e.deltaY) * (e.shiftKey ? 1 : 3));
       }}

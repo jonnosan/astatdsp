@@ -139,6 +139,7 @@ def firmware_walk(v):
     ok = v.wait_text("#fw-progress", "sent", 3)
     check("progress shows" + ("" if ok else f": {v.p.locator('main').inner_text()[-400:]}"), ok)
     v.shot("fw-sending")
+    check("while sending, the steps that would end the quiet are refused", v.p.locator("#fw-for-me").first.is_disabled() and v.p.locator("#fw-check").first.is_disabled() and not v.p.locator("#fw-restart").first.is_disabled())
     check("a lost block ends in PA ER", v.wait_text("#demo-display", "PA", 15) or v.wait_text("#demo-display", "ER", 2))
     check("the page went on to restart", v.wait_text("#step-restart", "tn oF", 5))
     v.shot("fw-pa-er")
@@ -313,6 +314,10 @@ def sounds_walk(v, phone):
     v.shot("sounds-stored")
     if phone:
         v.no_sideways()
+        v.p.evaluate("scrollTo(0, 0)")
+        time.sleep(0.2)
+        r = v.p.locator("#sounds-status").first.evaluate("e => { const r = e.getBoundingClientRect(); return [r.top, r.height, innerHeight] }")
+        check(f"Sounds: the status bar in sight at the top of the tab, compact ({r[1]:.0f} px)", r[0] < r[2] and r[0] + r[1] <= r[2] + 1 and r[1] <= 96)
     v.tab("MIDI log")
     check("log: a bank read as one counting line", v.wait_text("#midi-log", "programs read from the unit's memory", 2))
     check("log: stores as one counting line", v.wait_text("#midi-log", "programs stored into the unit's memory", 2))
@@ -347,13 +352,80 @@ def extra_walk(v):
     check("Understood clears it", v.p.locator("#dsp-broke-off").count() == 0)
 
 
+def z_plays(v):
+    v.p.keyboard.down("z")
+    time.sleep(0.15)
+    on = v.p.locator(".pk.on[data-note='48']").count() == 1
+    v.p.keyboard.up("z")
+    time.sleep(0.1)
+    return on
+
+
+def keys_and_focus(v, phone):
+    """N1: the letters play with the focus on a tab, Notes off or a knob, not in the velocity slider. R2: the wheel turns a
+    knob only while it has the focus. N2: on a touch screen a knob takes an up-and-down drag without the page moving, and a
+    sideways swipe on it scrolls the panel."""
+    v.click("[role=tablist] #tab-play")
+    check("Z plays after clicking a tab", z_plays(v))
+    v.click("#notes-off")
+    check("Z plays after clicking Notes off", z_plays(v))
+    v.p.locator("[data-knob=resonance]").first.focus()
+    check("Z plays with a knob focused", z_plays(v))
+    v.p.locator("#velocity").first.focus()
+    check("Z goes to the velocity slider, not the keys", not z_plays(v))
+    v.p.locator("body").click(position={"x": 5, "y": 5})
+    knob = v.p.locator("[data-knob=resonance]").first
+    now = lambda: knob.get_attribute("aria-valuenow")
+    if not phone:
+        v.p.evaluate("document.activeElement && document.activeElement.blur && document.activeElement.blur()")
+        knob.scroll_into_view_if_needed()
+        b = knob.bounding_box()
+        v.p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+        was, y = now(), v.p.evaluate("scrollY")
+        v.p.mouse.wheel(0, 200)
+        time.sleep(0.3)
+        check(f"the wheel over a knob without the focus scrolls the page, not the knob ({was} -> {now()})", now() == was and v.p.evaluate("scrollY") != y)
+        knob.focus()
+        b = knob.bounding_box()
+        v.p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
+        was = now()
+        v.p.mouse.wheel(0, -100)
+        time.sleep(0.3)
+        check(f"the wheel turns a focused knob ({was} -> {now()})", now() != was)
+        v.p.evaluate("scrollTo(0, 0)")
+        return
+    knob.scroll_into_view_if_needed()
+    b = knob.bounding_box()
+    x, y = b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+    cdp = v.ctx.new_cdp_session(v.p)
+    touch = lambda kind, pts: cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": px, "y": py} for px, py in pts]})
+    was, sy, sl = now(), v.p.evaluate("scrollY"), v.p.evaluate("document.querySelector('.facewrap').scrollLeft")
+    touch("touchStart", [(x, y)])
+    for i in range(1, 9):
+        touch("touchMove", [(x, y - 6 * i)])
+        time.sleep(0.02)
+    touch("touchEnd", [])
+    time.sleep(0.3)
+    check(f"a touch drag up on a knob turns it, the page stays ({was} -> {now()}, scrollY {sy} -> {v.p.evaluate('scrollY')})", now() != was and v.p.evaluate("scrollY") == sy)
+    was = now()
+    touch("touchStart", [(x, y)])
+    for i in range(1, 11):
+        touch("touchMove", [(x - 10 * i, y)])
+        time.sleep(0.02)
+    touch("touchEnd", [])
+    time.sleep(0.3)
+    sl2 = v.p.evaluate("document.querySelector('.facewrap').scrollLeft")
+    check(f"a sideways swipe on a knob scrolls the panel, the knob stays ({sl} -> {sl2})", sl2 != sl and now() == was)
+    cdp.detach()
+
+
 def help_walk(v):
     v.tab("Help")
     for what in ["Start", "Controls", "The A-Station with our firmware", "Sounds and Voices", "Limits", "Nothing happens?", "More", "Credits", "Privacy"]:
         check(f"help: {what}", v.wait_text(".help", what, 1))
     check("help: Novation's downloads linked", v.p.locator(".help a[href*='downloads.focusrite.com/novation']").count() > 0)
     check("help: our firmware folder linked", v.p.locator(".help a[href$='/tree/main/firmware']").count() > 0)
-    check("help: storage keys listed", v.wait_text(".help", "astatdsp:channel", 1) and v.wait_text(".help", "astatdsp:dsp-job", 1))
+    check("help: storage keys listed", v.wait_text(".help", "astatdsp:channel", 1) and v.wait_text(".help", "astatdsp:dsp-job", 1) and v.wait_text(".help", "astatdsp:store", 1))
     check("help: Sounds rows in the tried table", v.wait_text("#tried", "Storing a sound or a bank", 1))
     check("help: the mode key is SELECT (mode)", v.wait_text(".help", "SELECT (mode) until the UTILITY light", 1) and "MODE SELECT" not in v.text(".help"))
 
@@ -365,6 +437,10 @@ def play_walk(v, phone):
         check("Play: a hint to swipe the panel sideways", v.p.locator("#face-hint").first.is_visible() and v.wait_text("#face-hint", "Swipe the panel sideways", 1))
     time.sleep(0.6)
     v.shot("play")
+    if not phone:
+        v.p.evaluate("scrollTo(0, 0)")
+        bottom = v.p.locator("#panel .keyboard").first.evaluate("e => e.getBoundingClientRect().bottom")
+        check(f"Play: the keys right under the panel, in sight at 1280 by 768 ({bottom:.0f} px)", bottom <= 768)
     knob = v.p.locator("[data-knob=cutoff]").first
     knob.focus()
     for _ in range(4):
@@ -398,6 +474,7 @@ def play_walk(v, phone):
     v.tab("Play")
     check("X let go when the tab changed: nothing held", v.p.locator(".pk.on").count() == 0)
     v.click("#notes-off")
+    keys_and_focus(v, phone)
     v.tab("MIDI log")
     check("log has words", v.wait_text("#midi-log", "the knob reading was taken", 3) or v.wait_text("#midi-log", "turn knob", 1))
     check("log has firmware as one line", v.wait_text("#midi-log", "firmware to the boot loader", 2))

@@ -51,19 +51,19 @@ svg.face.unlinked .control{opacity:.85}
 svg.face .print{pointer-events:none;font-family:system-ui,sans-serif}
 .print.lbl{font-size:26px;font-weight:600;fill:#2b2e33}.print.lbl.ondark,.print.sl.ondark{fill:#d6dbe3}
 .print.cc{font:600 24px ui-monospace,monospace;fill:#1d4fa3}.print.cc.ondark{fill:#9cc0ff}
-.facetried{margin:0 auto 4px;padding:0 16px;max-width:1440px}
+.facetried{margin:0 auto 2px;padding:0 16px;max-width:1440px}
 .print.sl{font-size:20px;font-weight:500;fill:#2b2e33}.print.sl.now{font-weight:800}
 .print.wl{font-size:20px;font-weight:600;fill:#d6dbe3}.print.wl.dimp{fill:#aab}
 .print.led{font-size:19px;font-weight:600;fill:#d6dbe3}.print.led.small{font-size:16px}
 .print.keyname{font-weight:700;fill:#333}.print.notread{font-size:24px;fill:#aa6a6a}.print.notread.small{font-size:30px;fill:#888}
-.control{cursor:pointer;outline:none}.control.knob{cursor:ns-resize;touch-action:pan-x}
+.control{cursor:pointer;outline:none}.control.knob{cursor:ns-resize;touch-action:none}
 .control .ring{display:none}.control:focus-visible .ring{display:inline}
 .knob.unread>circle{opacity:.6}.control.ignored{opacity:.4}
 .key .cap{fill:#b9bcc0;stroke:#7d8085;stroke-width:2}.key.down .cap{fill:#8f949b}.key:active .cap{fill:#9ea2a8}
 .switch.off{cursor:not-allowed}.switch.off .slot{opacity:.6}
 .glow{filter:drop-shadow(0 0 6px #ff2a2a)}
 /* the keyboard */
-.keys{overflow-x:auto;max-width:100%}
+.keys{overflow-x:auto;max-width:100%;display:flex;flex-wrap:wrap;align-items:center;column-gap:20px}.keys>.row{flex:0 1 330px;margin:4px 0}.keys>.keyboard{flex:none}
 .keyboard{position:relative;height:130px;margin:10px 0}
 .keys.compact .keyboard{height:92px;margin:6px 0}
 .strip{max-width:1440px;margin:0 auto;padding:0 16px}
@@ -80,8 +80,9 @@ ol.log time,ol.log code{font-family:ui-monospace,monospace;color:var(--dim);font
 ol.log li.in b{color:var(--ok)}ol.log li.out b{color:var(--acc)}
 @media (max-width:600px){ol.log li{grid-template-columns:6.5em 1.2em minmax(0,1fr)}ol.log code{grid-column:1/-1}}
 /* a job's state, kept in sight while the tab is scrolled */
-.jobbar{position:sticky;bottom:0;z-index:2;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:10px 0;box-shadow:0 -4px 14px #0008}
-.jobbar p{margin:4px 0}
+.jobbar{position:fixed;left:0;right:0;bottom:0;z-index:3;max-width:1400px;margin:0 auto;max-height:40vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-bottom:0;border-radius:8px 8px 0 0;padding:4px 12px;font-size:14px;line-height:1.35;box-shadow:0 -4px 14px #0008}
+.jobbar p{margin:2px 0}.jobbar .row{gap:4px 10px}.jobbar progress{flex:1 1 120px}
+@media (max-width:600px){.jobbar{font-size:13px;line-height:1.3;padding:3px 10px;max-height:30vh}}
 .ask{border-width:2px}
 .ask,.bar-note{max-width:1400px;margin:8px max(16px,calc((100% - 1400px) / 2))}
 details>summary{cursor:pointer;margin:6px 0 2px}

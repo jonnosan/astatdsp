@@ -37,23 +37,39 @@ export function SoundsView({ m }: { m: Model }) {
   );
 }
 
-/** What runs, how far, Stop, and how the last action ended: kept at the bottom of the window while the tab is scrolled, so it
- *  is in sight whichever card started it. */
+/** What runs, how far, Stop, and how the last action ended: kept at the bottom of the window (fixed, compact) whatever is
+ *  scrolled, so it is in sight whichever card started it; a space of its height at the end of the tab keeps the last card
+ *  clear of it. */
 function JobBar({ m }: { m: Model }) {
   const s = m.sounds, busy = !!s.busy;
-  if (!busy && !s.error && !s.result) return null;
+  const bar = useRef<HTMLDivElement>(null);
+  const [h, setH] = useState(0);
+  const shown = busy || !!s.error || !!s.result;
+  useEffect(() => {
+    const el = bar.current;
+    if (!el) return setH(0);
+    setH(el.offsetHeight);
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(() => setH(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [shown]);
+  if (!shown) return null;
   return (
-    <div class="jobbar" id="sounds-status">
-      {busy && (
-        <div id="sounds-progress">
-          <p>{s.busy}…</p>
-          {s.total > 1 && <><progress max={s.total} value={s.done} /><p class="dim">{s.done} of {s.total} programs. {s.result}</p>
-            <button class="btn" id="sounds-stop" onClick={() => s.cancel()}>Stop</button></>}
-        </div>
-      )}
-      {s.error && <p class="bad" role="alert" id="sounds-error">{s.error}</p>}
-      {s.result && !busy && !s.error && <p class="ok" role="status" id="sounds-result">{s.result}</p>}
-    </div>
+    <>
+      <div style={{ height: `${h + 8}px` }} aria-hidden="true" />
+      <div class="jobbar" id="sounds-status" ref={bar}>
+        {busy && (
+          <div id="sounds-progress" class="row">
+            <span>{s.busy}…</span>
+            {s.total > 1 && <><progress max={s.total} value={s.done} /><span class="dim">{s.done} of {s.total} programs. {s.result}</span>
+              <button class="btn small" id="sounds-stop" onClick={() => s.cancel()}>Stop</button></>}
+          </div>
+        )}
+        {s.error && <p class="bad" role="alert" id="sounds-error">{s.error}</p>}
+        {s.result && !busy && !s.error && <p class="ok" role="status" id="sounds-result">{s.result}</p>}
+      </div>
+    </>
   );
 }
 
