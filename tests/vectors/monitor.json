@@ -1,0 +1,184 @@
+{
+ "from": "lab/astation/monitor/mon_client.py request() and parse(), 26 Dec 2026",
+ "requests": [
+  {
+   "name": "ping",
+   "op": 0,
+   "addr": 0,
+   "payload": "",
+   "n": null,
+   "bytes": "f000202901407f0800000000000000f7"
+  },
+  {
+   "name": "peek panel ram",
+   "op": 1,
+   "addr": 16776480,
+   "payload": "",
+   "n": 26,
+   "bytes": "f000202901407f0801207a7f071a00f7"
+  },
+  {
+   "name": "peek 256",
+   "op": 1,
+   "addr": 2162688,
+   "payload": "",
+   "n": 256,
+   "bytes": "f000202901407f0801000004010002f7"
+  },
+  {
+   "name": "panel",
+   "op": 7,
+   "addr": 0,
+   "payload": "",
+   "n": null,
+   "bytes": "f000202901407f0807000000000000f7"
+  },
+  {
+   "name": "play",
+   "op": 4,
+   "addr": 0,
+   "payload": "",
+   "n": null,
+   "bytes": "f000202901407f0804000000000000f7"
+  },
+  {
+   "name": "stop",
+   "op": 5,
+   "addr": 0,
+   "payload": "",
+   "n": null,
+   "bytes": "f000202901407f0805000000000000f7"
+  },
+  {
+   "name": "keys MODE down",
+   "op": 6,
+   "addr": 0,
+   "payload": "0153",
+   "n": null,
+   "bytes": "f000202901407f080600000000020000010503f7"
+  },
+  {
+   "name": "keys AUDITION down+up",
+   "op": 6,
+   "addr": 0,
+   "payload": "01440044",
+   "n": null,
+   "bytes": "f000202901407f08060000000004000001040400000404f7"
+  },
+  {
+   "name": "knob slot 0x0B 56",
+   "op": 8,
+   "addr": 0,
+   "payload": "0b38",
+   "n": null,
+   "bytes": "f000202901407f0808000000000200000b0308f7"
+  },
+  {
+   "name": "stock dsp",
+   "op": 12,
+   "addr": 0,
+   "payload": "",
+   "n": null,
+   "bytes": "f000202901407f080c000000000000f7"
+  },
+  {
+   "name": "gate open",
+   "op": 14,
+   "addr": 1,
+   "payload": "",
+   "n": null,
+   "bytes": "f000202901407f080e010000000000f7"
+  },
+  {
+   "name": "stage 3 bytes",
+   "op": 13,
+   "addr": 46080,
+   "payload": "0102ff",
+   "n": null,
+   "bytes": "f000202901407f080d006802000300000100020f0ff7"
+  }
+ ],
+ "replies": [
+  {
+   "name": "ping 3.0.05",
+   "bytes": "f000202901407f0840180541534d31f7",
+   "parsed": {
+    "op": 0,
+    "version": [
+     24,
+     5
+    ],
+    "tag": "ASM1"
+   }
+  },
+  {
+   "name": "ping 3.0.03",
+   "bytes": "f000202901407f0840180341534d31f7",
+   "parsed": {
+    "op": 0,
+    "version": [
+     24,
+     3
+    ],
+    "tag": "ASM1"
+   }
+  },
+  {
+   "name": "refused busy",
+   "bytes": "f000202901407f087f0405f7",
+   "error": "op 04 refused: busy: the demo is playing, or a menu is open"
+  },
+  {
+   "name": "play ok",
+   "bytes": "f000202901407f0844f7",
+   "parsed": {
+    "op": 4
+   }
+  },
+  {
+   "name": "stop was playing",
+   "bytes": "f000202901407f084501f7",
+   "parsed": {
+    "op": 5,
+    "was_playing": 1
+   }
+  },
+  {
+   "name": "keys 2",
+   "bytes": "f000202901407f084602f7",
+   "parsed": {
+    "op": 6,
+    "keys": 2
+   }
+  },
+  {
+   "name": "knob ok",
+   "bytes": "f000202901407f0848f7",
+   "parsed": {
+    "op": 8
+   }
+  },
+  {
+   "name": "panel",
+   "bytes": "f000202901407f08470000000100020003000400050006000700080009000a000b000c000d000e000f0100010101020103010401050106010701080109010a010b010c010d010ef7",
+   "parsed": {
+    "op": 7,
+    "display": "000102030405060708090a0b0c0d0e0f10111213141516171819",
+    "pbdr": 26,
+    "mode": 27,
+    "b11e": 28,
+    "b120": 29,
+    "menu": 30
+   }
+  },
+  {
+   "name": "peek 3",
+   "bytes": "f000202901407f0841100200000300040e040f0506f7",
+   "parsed": {
+    "op": 1,
+    "addr": 272,
+    "data": "4e4f56"
+   }
+  }
+ ]
+}

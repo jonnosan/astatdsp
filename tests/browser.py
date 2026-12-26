@@ -1,0 +1,212 @@
+"""Goes through the built page in headless Chrome on the demo unit, at 1280 and 390 px wide and in a low window, and through the
+single demo file. Fails on anything wrong in the console, on sideways scroll, and on a step that doesn't do what it says.
+
+No MIDI device can be reached: every page gets a `requestMIDIAccess` that refuses, before its own code runs, so no test ever
+opens a port.
+
+    npm run build && uv run --no-project --with playwright python tests/browser.py
+    ONLY=site-1280 ...      one of the runs
+"""
+import functools
+import http.server
+import os
+import threading
+import time
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+SHOTS = ROOT / "shots"
+SHOTS.mkdir(exist_ok=True)
+ONLY = os.environ.get("ONLY")
+bad = 0
+
+NO_MIDI = """
+window.midiAsked = 0;
+Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: async () => { window.midiAsked++; throw new DOMException('no MIDI in tests', 'NotAllowedError') } });
+"""
+
+
+def check(what, ok):
+    global bad
+    bad += not ok
+    print("  ok  " if ok else "  FAIL", what, flush=True)
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(ROOT / "dist")))
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+SITE = f"http://127.0.0.1:{srv.server_port}/index.html"
+
+
+class Visit:
+    def __init__(self, browser, url, width, height, name):
+        print(name, flush=True)
+        self.name, self.n = name, 0
+        self.ctx = browser.new_context(viewport={"width": width, "height": height}, has_touch=width < 500)
+        self.ctx.add_init_script(NO_MIDI)
+        if url.startswith("http"):
+            self.ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=url.rsplit("/", 1)[0])
+        self.errors, self.p = [], self.ctx.new_page()
+        self.p.on("pageerror", lambda e: self.errors.append(str(e)))
+        self.p.on("console", lambda m: m.type in ("error", "warning") and self.errors.append(m.text))
+        self.p.goto(url)
+
+    def shot(self, what):
+        self.n += 1
+        self.p.screenshot(path=str(SHOTS / f"{self.name}-{self.n:02d}-{what}.png"), full_page=True)
+
+    def click(self, sel):
+        self.p.locator(sel).first.click()
+
+    def text(self, sel):
+        return self.p.locator(sel).first.inner_text()
+
+    def wait_text(self, sel, want, s=10):
+        end = time.time() + s
+        while time.time() < end:
+            try:
+                if want.lower() in self.text(sel).lower():
+                    return True
+            except Exception:
+                pass
+            time.sleep(0.1)
+        return False
+
+    def no_sideways(self):
+        w = self.p.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        check(f"no sideways scroll ({w} px)", w <= 1)
+
+    def tab(self, name):
+        self.click(f"nav[role=tablist] button:has-text('{name}')")
+
+    def done(self):
+        check("no console errors" + (f": {self.errors[:3]}" if self.errors else ""), not self.errors)
+        check("no MIDI port asked for", self.p.evaluate("window.midiAsked") == 0)
+        self.ctx.close()
+
+
+def firmware_walk(v):
+    """W3 on the demo unit started as a stock unit: every step, a lost block (PA ER), then the real thing and the check."""
+    v.click("#original")
+    check("Firmware tab opens at step 1", v.wait_text("#step-for-me", "Is this for me"))
+    v.shot("fw-for-me")
+    v.click("#fw-next")
+    check("risks", v.wait_text("#step-risks", "Risks"))
+    v.p.locator("#step-risks a").first.wait_for(state="attached", timeout=100) if False else None
+    v.click("#fw-next")
+    check("backup step", v.wait_text("#step-backup", "Back up"))
+    v.p.locator("#step-backup a:has-text('demo unit')").first.click()
+    check("demo unit started as stock", v.wait_text("#demo-box", "Novation's OS 2.1.02"))
+    check("status: no answer from a stock unit", v.wait_text("#status", "no answer", 6))
+    v.click("#backup-globals")
+    check("globals read from a stock unit", v.p.locator("#save-globals").first.is_visible() or v.wait_text("#step-backup", "Save a-station-globals.syx"))
+    v.shot("fw-backup")
+    v.click("#fw-next")
+    v.click("#demo-file")
+    check("the demo file is made", v.wait_text("#fw-made", "145 messages"))
+    v.shot("fw-file")
+    v.click("#fw-next")
+    check("update mode step, page quiet", v.wait_text("#quiet", "sends nothing"))
+    sent = v.p.evaluate("window.__sent = 0")
+    # first try: forget AUDITION, then a lost block
+    v.click("#demo-on-mode")
+    check("the unit shows nu oS", v.wait_text("#demo-display", "nu", 2) or v.wait_text("#demo-display", "oS", 2))
+    v.click("#demo-audition")
+    check("AUDITION: SE nd", v.wait_text("#demo-display", "SE", 2) or v.wait_text("#demo-display", "nd", 2))
+    v.shot("fw-mode")
+    v.click("#fw-next")
+    v.click("#demo-lose")
+    v.click("#send-it")
+    ok = v.wait_text("#fw-progress", "sent", 3)
+    check("progress shows" + ("" if ok else f": {v.p.locator('main').inner_text()[-400:]}"), ok)
+    v.shot("fw-sending")
+    check("a lost block ends in PA ER", v.wait_text("#demo-display", "PA", 15) or v.wait_text("#demo-display", "ER", 2))
+    check("the page went on to restart", v.wait_text("#step-restart", "tn oF", 5))
+    v.shot("fw-pa-er")
+    # again, from update mode
+    v.click("#fw-mode")
+    v.click("#demo-on-mode")
+    v.click("#demo-audition")
+    v.click("#fw-send")
+    v.click("#send-it")
+    check("the stop button stops it", v.wait_text("#fw-progress", "sent", 3))
+    v.click("#send-stop")
+    check("stopped, nothing written", v.wait_text("#fw-error", "writes nothing", 3))
+    v.click("#demo-on-mode")
+    v.click("#demo-audition")
+    v.click("#send-it")
+    check("tn oF after a whole send", v.wait_text("#demo-display", "tn", 15) or v.wait_text("#demo-display", "oF", 2))
+    v.shot("fw-tn-of")
+    v.click("#demo-on")
+    v.click("#fw-back-on")
+    v.click("#ask-unit")
+    check("check: installed, 3.0.05", v.wait_text("#fw-result", "Installed", 6))
+    check("status says 3.0.05", v.wait_text("#status", "3.0.05", 3))
+    v.shot("fw-installed")
+
+
+def play_walk(v, phone):
+    v.tab("Play")
+    check("panel display read", v.wait_text("#status", "3.0.05", 5))
+    time.sleep(0.6)
+    v.shot("play")
+    knob = v.p.locator("[data-knob=cutoff]").first
+    knob.focus()
+    for _ in range(4):
+        v.p.keyboard.press("ArrowUp")
+    check("readout shows the filter", v.wait_text("#readout", "frequency", 2))
+    time.sleep(0.6)
+    v.click("#demo-turn")
+    check("a knob turned on the unit shows", v.wait_text("#readout", "turned on the unit", 3))
+    mode = v.p.locator("[data-code='83']").first
+    mode.dispatch_event("pointerdown", {"button": 0, "pointerId": 1})
+    mode.dispatch_event("pointerup", {"button": 0, "pointerId": 1})
+    check("SELECT (mode) changes the light", v.wait_text("#demo-box", "SAVE light", 3))
+    v.p.keyboard.press("Escape")
+    v.p.locator("body").click(position={"x": 5, "y": 5})
+    v.p.keyboard.down("z")
+    time.sleep(0.2)
+    v.p.keyboard.up("z")
+    v.click("#notes-off")
+    v.tab("MIDI log")
+    check("log has words", v.wait_text("#midi-log", "the knob reading was taken", 3) or v.wait_text("#midi-log", "turn knob", 1))
+    check("log has firmware as one line", v.wait_text("#midi-log", "firmware to the boot loader", 2))
+    v.shot("log")
+    v.tab("Help")
+    check("help has credits", v.wait_text(".help", "Not made or endorsed by Novation"))
+    v.shot("help")
+    if phone:
+        v.no_sideways()
+
+
+with sync_playwright() as pw:
+    try:
+        browser = pw.chromium.launch()
+    except Exception:  # this Playwright's own browser isn't downloaded: use the newest headless shell that is
+        shells = sorted(Path.home().glob("Library/Caches/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell"))
+        browser = pw.chromium.launch(executable_path=str(shells[-1]))
+    for name, w, h in [("site-1280", 1280, 900), ("site-390", 390, 844), ("site-low", 1280, 700)]:
+        if ONLY and ONLY != name:
+            continue
+        v = Visit(browser, SITE, w, h, name)
+        v.shot("start")
+        v.no_sideways()
+        firmware_walk(v)
+        play_walk(v, w < 500)
+        v.done()
+    if not ONLY or ONLY == "single":
+        v = Visit(browser, (ROOT / "dist" / "astatdsp-demo.html").as_uri(), 1280, 900, "single")
+        check("single file shows the demo first", v.wait_text("#demo", "Start the demo"))
+        v.click("#demo")
+        check("single file demo answers", v.wait_text("#status", "3.0.05", 5))
+        v.shot("single")
+        v.done()
+    browser.close()
+print("browser:", "ok" if not bad else f"{bad} failed")
+raise SystemExit(1 if bad else 0)

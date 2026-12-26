@@ -1,0 +1,533 @@
+{
+ "device": "Novation A-Station",
+ "view": [
+  0,
+  0,
+  4400,
+  480
+ ],
+ "shapes": [
+  {
+   "x": 0,
+   "y": 0,
+   "w": 1100,
+   "h": 480,
+   "fill": "#3a3f49"
+  },
+  {
+   "x": 1100,
+   "y": 0,
+   "w": 3300,
+   "h": 480,
+   "fill": "#c9ccd0"
+  },
+  {
+   "x": 330,
+   "y": 10,
+   "w": 770,
+   "h": 56,
+   "fill": "#3d7bd9"
+  }
+ ],
+ "texts": [
+  {
+   "x": 520,
+   "y": 52,
+   "text": "novation",
+   "size": 46,
+   "fill": "#fff",
+   "weight": 800,
+   "anchor": "start"
+  },
+  {
+   "x": 900,
+   "y": 50,
+   "text": "polyphonic synthesizer",
+   "size": 26,
+   "fill": "#e8eefc",
+   "weight": 500,
+   "anchor": "middle"
+  },
+  {
+   "x": 2050,
+   "y": 300,
+   "text": "STATION",
+   "size": 150,
+   "fill": "#b9bdc2",
+   "weight": 800,
+   "anchor": "middle",
+   "spacing": 18,
+   "opacity": 0.55
+  },
+  {
+   "x": 1320,
+   "y": 50,
+   "text": "Lfo's",
+   "size": 34,
+   "fill": "#3d7bd9",
+   "weight": 800,
+   "anchor": "middle"
+  },
+  {
+   "x": 2020,
+   "y": 50,
+   "text": "Oscillators",
+   "size": 34,
+   "fill": "#3d7bd9",
+   "weight": 800,
+   "anchor": "middle"
+  },
+  {
+   "x": 2730,
+   "y": 50,
+   "text": "Mixer",
+   "size": 34,
+   "fill": "#3d7bd9",
+   "weight": 800,
+   "anchor": "middle"
+  },
+  {
+   "x": 3200,
+   "y": 50,
+   "text": "Filter",
+   "size": 34,
+   "fill": "#3d7bd9",
+   "weight": 800,
+   "anchor": "middle"
+  },
+  {
+   "x": 3850,
+   "y": 50,
+   "text": "Envelopes",
+   "size": 34,
+   "fill": "#3d7bd9",
+   "weight": 800,
+   "anchor": "middle"
+  },
+  {
+   "x": 3540,
+   "y": 130,
+   "text": "Amp",
+   "size": 26,
+   "fill": "#3d7bd9",
+   "weight": 800,
+   "anchor": "middle"
+  },
+  {
+   "x": 3540,
+   "y": 330,
+   "text": "Mod",
+   "size": 26,
+   "fill": "#3d7bd9",
+   "weight": 800,
+   "anchor": "middle"
+  }
+ ],
+ "knobs": [
+  {
+   "id": "volume",
+   "x": 90,
+   "y": 130,
+   "r": 46,
+   "ring": "solid",
+   "dark": true
+  },
+  {
+   "id": "porta",
+   "x": 240,
+   "y": 130,
+   "r": 46,
+   "ring": "solid",
+   "dark": true
+  },
+  {
+   "id": "lfoSpeed",
+   "x": 1215,
+   "y": 140,
+   "r": 46
+  },
+  {
+   "id": "lfoDelay",
+   "x": 1425,
+   "y": 140,
+   "r": 46
+  },
+  {
+   "id": "semitone",
+   "x": 1640,
+   "y": 140,
+   "r": 46
+  },
+  {
+   "id": "detune",
+   "x": 1835,
+   "y": 140,
+   "r": 46
+  },
+  {
+   "id": "pw",
+   "x": 2030,
+   "y": 140,
+   "r": 46
+  },
+  {
+   "id": "oscModEnv",
+   "x": 2225,
+   "y": 140,
+   "r": 46
+  },
+  {
+   "id": "oscLfo1",
+   "x": 2420,
+   "y": 140,
+   "r": 46
+  },
+  {
+   "id": "mix12",
+   "x": 2630,
+   "y": 140,
+   "r": 46
+  },
+  {
+   "id": "osc3",
+   "x": 2830,
+   "y": 140,
+   "r": 46
+  },
+  {
+   "id": "level",
+   "x": 2630,
+   "y": 335,
+   "r": 38
+  },
+  {
+   "id": "cutoff",
+   "x": 3030,
+   "y": 140,
+   "r": 46
+  },
+  {
+   "id": "resonance",
+   "x": 3200,
+   "y": 140,
+   "r": 46
+  },
+  {
+   "id": "filterLfo2",
+   "x": 3370,
+   "y": 140,
+   "r": 46
+  },
+  {
+   "id": "keyTrack",
+   "x": 3200,
+   "y": 335,
+   "r": 38
+  },
+  {
+   "id": "filterModEnv",
+   "x": 3370,
+   "y": 335,
+   "r": 38
+  },
+  {
+   "id": "ampA",
+   "x": 3640,
+   "y": 140,
+   "r": 40
+  },
+  {
+   "id": "ampD",
+   "x": 3815,
+   "y": 140,
+   "r": 40
+  },
+  {
+   "id": "ampS",
+   "x": 3990,
+   "y": 140,
+   "r": 40
+  },
+  {
+   "id": "ampR",
+   "x": 4165,
+   "y": 140,
+   "r": 40
+  },
+  {
+   "id": "modA",
+   "x": 3640,
+   "y": 335,
+   "r": 40
+  },
+  {
+   "id": "modD",
+   "x": 3815,
+   "y": 335,
+   "r": 40
+  },
+  {
+   "id": "modS",
+   "x": 3990,
+   "y": 335,
+   "r": 40
+  },
+  {
+   "id": "modR",
+   "x": 4165,
+   "y": 335,
+   "r": 40
+  }
+ ],
+ "switches": [
+  {
+   "id": "function",
+   "x": 245,
+   "y": 302,
+   "w": 110,
+   "dark": true
+  },
+  {
+   "id": "lfoSelect",
+   "x": 1215,
+   "y": 320,
+   "w": 90
+  },
+  {
+   "id": "lfoWave",
+   "x": 1425,
+   "y": 320,
+   "w": 150
+  },
+  {
+   "id": "octave",
+   "x": 1640,
+   "y": 320,
+   "w": 150
+  },
+  {
+   "id": "oscWave",
+   "x": 1835,
+   "y": 320,
+   "w": 110
+  },
+  {
+   "id": "pwmSource",
+   "x": 2030,
+   "y": 320,
+   "w": 120
+  },
+  {
+   "id": "sync",
+   "x": 2225,
+   "y": 320,
+   "w": 100
+  },
+  {
+   "id": "oscSelect",
+   "x": 2420,
+   "y": 320,
+   "w": 120
+  },
+  {
+   "id": "source",
+   "x": 2830,
+   "y": 320,
+   "w": 140
+  },
+  {
+   "id": "slope",
+   "x": 3030,
+   "y": 320,
+   "w": 110
+  }
+ ],
+ "keys": [
+  {
+   "code": 49,
+   "x": 345,
+   "y": 80,
+   "w": 92,
+   "h": 44,
+   "label": "1",
+   "sub": "delay"
+  },
+  {
+   "code": 50,
+   "x": 455,
+   "y": 80,
+   "w": 92,
+   "h": 44,
+   "label": "2",
+   "sub": "reverb"
+  },
+  {
+   "code": 51,
+   "x": 565,
+   "y": 80,
+   "w": 92,
+   "h": 44,
+   "label": "3",
+   "sub": "chorus"
+  },
+  {
+   "code": 52,
+   "x": 345,
+   "y": 160,
+   "w": 92,
+   "h": 44,
+   "label": "4",
+   "sub": "distort.pan.."
+  },
+  {
+   "code": 53,
+   "x": 455,
+   "y": 160,
+   "w": 92,
+   "h": 44,
+   "label": "5",
+   "sub": "vocoder"
+  },
+  {
+   "code": 54,
+   "x": 565,
+   "y": 160,
+   "w": 92,
+   "h": 44,
+   "label": "6",
+   "sub": "arpeggiator"
+  },
+  {
+   "code": 55,
+   "x": 345,
+   "y": 240,
+   "w": 92,
+   "h": 44,
+   "label": "7",
+   "sub": "oscillators"
+  },
+  {
+   "code": 56,
+   "x": 455,
+   "y": 240,
+   "w": 92,
+   "h": 44,
+   "label": "8",
+   "sub": "wheels"
+  },
+  {
+   "code": 57,
+   "x": 565,
+   "y": 240,
+   "w": 92,
+   "h": 44,
+   "label": "9",
+   "sub": "atouch.breath"
+  },
+  {
+   "code": 78,
+   "x": 345,
+   "y": 330,
+   "w": 92,
+   "h": 44,
+   "label": "\u2212",
+   "sub": "compare",
+   "sub2": "protect",
+   "blue": true
+  },
+  {
+   "code": 48,
+   "x": 455,
+   "y": 330,
+   "w": 92,
+   "h": 44,
+   "label": "0",
+   "sub": "vel.trig.sync",
+   "sub2": "global",
+   "blue": false
+  },
+  {
+   "code": 80,
+   "x": 565,
+   "y": 330,
+   "w": 92,
+   "h": 44,
+   "label": "+",
+   "sub": "write",
+   "sub2": "unprotect",
+   "blue": true
+  },
+  {
+   "code": 68,
+   "x": 745,
+   "y": 300,
+   "w": 92,
+   "h": 56,
+   "label": "\u266a",
+   "sub": "demo",
+   "sub2": "audition",
+   "big": true
+  },
+  {
+   "code": 83,
+   "x": 905,
+   "y": 300,
+   "w": 92,
+   "h": 56,
+   "label": "SELECT",
+   "sub": "mode",
+   "big": true
+  }
+ ],
+ "display": {
+  "x": 690,
+  "y": 88,
+  "w": 250,
+  "h": 160
+ },
+ "leds": [
+  {
+   "bit": 0,
+   "label": "PROGRAM",
+   "x": 1080,
+   "y": 104
+  },
+  {
+   "bit": 1,
+   "label": "MIDI RX CH",
+   "x": 1080,
+   "y": 134
+  },
+  {
+   "bit": 2,
+   "label": "MIDI TX CH",
+   "x": 1080,
+   "y": 164
+  },
+  {
+   "bit": 3,
+   "label": "UTILITY",
+   "x": 1080,
+   "y": 194
+  },
+  {
+   "bit": 4,
+   "label": "SAVE",
+   "x": 1080,
+   "y": 224
+  }
+ ],
+ "fnLed": {
+  "x": 290,
+  "y": 258,
+  "bit": 6
+ },
+ "lfoLed": {
+  "x": 1150,
+  "y": 220
+ },
+ "phones": {
+  "x": 90,
+  "y": 300
+ }
+}

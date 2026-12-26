@@ -1,0 +1,455 @@
+/** The demo unit: a model of an A-Station, not an emulator (the stock DSP program and OS are Novation's, and none of it is
+ *  here). What it models, and only that:
+ *
+ *  - the monitor of our OS: ping answers 3.0.05 (`18 05`) or 3.0.03; ops 04 to 08 and, on 3.0.05, the staging op 0D. Ops it
+ *    has no model for are refused as the unit would refuse them; poke and call are refused (never sent by the page anyway).
+ *    Started as a stock unit (OS 2.1.02) it ignores every type 08 message, as the stock parser does;
+ *  - the stock dump requests: type 40 gets the current sound (142 bytes), 43 the globals (270 bytes);
+ *  - the panel: the display and its dots, the five mode lights and FUNCTION, MODE stepping through the modes as the unit does
+ *    (Program, Save, Utility, MIDI Tx channel, MIDI Rx channel), + and − and the number keys picking programs, AUDITION
+ *    sounding a note while held. Keypad menus (FUNCTION on shift) are not modelled;
+ *  - the knobs, from the page (op 08) or "by hand" (the demo box): each move sends its CC on the Tx channel, as the unit does;
+ *  - notes, CCs and NRPNs on the Rx channel, played by `sound.ts`. A program change loads one of a few patches of ours
+ *    chosen by the program's category (its last digit), not the factory sound.
+ *
+ *  Replies come after one loop of 5 ms plus the bytes' time at 31,250 baud, roughly as a DIN cable would bring them. */
+import { Simulator } from "../kit/src/core/simulator.js";
+import { DUMP, GLOBAL, HEAD, KEY, MON, OP, PANEL_BYTES, b7, nibbles, u7, unNibble } from "./device.js";
+import { KNOBS, NO_SELECTION, PROGRAM_BYTES, SWITCHES, knobBySlot, mix12, mixFromLevels, switchById, switchKey, type KnobDef, type Selection } from "./params.js";
+import { charOf as charOfSeg, segmentsOf } from "./segments.js";
+import type { Patch, Synth } from "./sound.js";
+
+export type Firmware = "3.0.05" | "3.0.04" | "3.0.03" | "stock";
+export const VERSION: Record<Firmware, [number, number]> = { "3.0.05": [0x18, 0x05], "3.0.04": [0x18, 0x04], "3.0.03": [0x18, 0x03], stock: [0x11, 0x02] };
+const FIRMWARE_OF = new Map(Object.entries(VERSION).map(([k, v]) => [`${v[0]} ${v[1]}`, k as Firmware]));
+/** The boot loader (MODE held at power-on): what its display shows. "nu" = nu oS, waiting for AUDITION; "send" = SE nd; a
+ *  number = percent received; "done" = tn oF; "pa"/"cs" = PA ER / CS ER, stopped until power-off with nothing written. */
+export type Boot = null | "nu" | "send" | number | "done" | "pa" | "cs";
+export const MODES = ["PROGRAM", "MIDI RX CH", "MIDI TX CH", "UTILITY", "SAVE"] as const;
+const STAGING = { from: 0xb400, to: 0xde00 }; // 3.0.05: 0xB400 to 0xDDFF (.ops5 at 0xDE00)
+
+/** The init sound, and the few patches of ours a program change chooses from by the program's last digit. */
+const INIT: Record<string, number> = {
+  cc5: 0, cc7: 100, cc80: 70, cc82: 0, cc83: 50, cc85: 0, mix12: 64, cc74: 0, cc75: 0, cc76: 0, cc77: 0,
+  cc105: 90, cc106: 10, cc102: 64, n11: 0, cc107: 64, cc108: 0, cc109: 60, cc110: 110, cc111: 30,
+  cc114: 0, cc115: 50, cc116: 0, cc117: 30, cc91: 0,
+};
+for (let o = 0; o < 3; o++) for (const [b, v] of [[40, 64], [41, 64], [43, 64], [44, 64], [45, 64], [46, 64]] as const) INIT[`cc${b + 8 * o}`] = v;
+const FLAVOUR: Record<number, Record<string, number>> = {
+  0: { cc105: 52, cc106: 40, cc107: 96, cc109: 40, cc110: 0, cc115: 38, cc111: 12, octave0: 0, octave1: 0 }, // bass
+  1: { cc105: 84, cc106: 50, cc107: 80, cc115: 60, cc41: 60, cc49: 68, cc5: 30 }, // hard lead
+  2: { cc105: 70, cc106: 60, cc107: 100, cc109: 36, cc110: 0, cc115: 30, cc91: 50 }, // arpeggio
+  3: { cc105: 76, cc106: 70, cc107: 90, cc115: 46, oscWave0: 1, oscWave1: 1 }, // dance
+  4: { cc105: 66, cc108: 80, cc110: 120, cc111: 90, cc102: 76, cc83: 40, cc91: 100, cc41: 58, cc49: 70 }, // pad
+  5: { cc105: 88, cc109: 50, cc110: 30, cc107: 84, cc115: 40, oscWave0: 1 }, // keyboard
+  6: { cc105: 80, cc108: 60, cc110: 115, cc111: 80, cc41: 56, cc49: 72, cc74: 110, cc91: 90 }, // strings
+  7: { cc105: 56, cc106: 30, cc107: 124, cc108: 6, cc114: 22, cc115: 56, cc116: 40, cc111: 60, cc74: 127, cc41: 58, cc49: 70, cc43: 72, cc91: 100 }, // brass
+  8: { cc105: 100, cc108: 0, cc110: 127, cc111: 10, oscWave0: 1, oscWave1: 1, octave1: 2 }, // organ
+  9: { cc105: 74, cc108: 20, cc43: 70, cc51: 70, cc5: 20, cc91: 60 }, // soft lead
+};
+
+export interface Heard {
+  at: number;
+  what: string;
+}
+
+export class DemoUnit extends Simulator implements Patch {
+  readonly name = "Demo unit";
+  firmware: Firmware;
+  on = true;
+  values = new Map<string, number>();
+  switches = new Map<string, number>();
+  mode = 0;
+  program = 167;
+  saveTo = 167;
+  rx = 1;
+  tx = 1;
+  edited = false;
+  /** a tens digit typed in Program mode, waiting for its units */
+  typed: number | null = null;
+  heard: Heard[] = [];
+  playing = false;
+  boot: Boot = null;
+  /** demo faults for the firmware steps: lose a block on the next update, so it ends in PA ER */
+  loseBlock = false;
+  private update: { blocks: number; next: number; version: [number, number]; written: boolean } | null = null;
+  readonly staging = new Uint8Array(STAGING.to - STAGING.from);
+  sound: Synth | null = null;
+  private ears3 = new Set<(m: Uint8Array) => void>();
+  private watchers = new Set<() => void>();
+  private nrpnNumber: number | null = null;
+  private ms = 0;
+  private notes = new Set<number>();
+
+  constructor(firmware: Firmware = "3.0.05") {
+    super(5, { queue: 16 });
+    this.firmware = firmware;
+    this.load(this.program);
+  }
+  /** Told when anything a person would see on the unit changes. */
+  onChange(fn: () => void) {
+    this.watchers.add(fn);
+    return () => void this.watchers.delete(fn);
+  }
+  private tell() {
+    for (const w of [...this.watchers]) w();
+  }
+  override listen(fn: (m: Uint8Array) => void) {
+    const off = super.listen(fn);
+    this.ears3.add(fn);
+    return () => (off(), void this.ears3.delete(fn));
+  }
+  /** What the unit sends by itself (its knobs' CCs), after the bytes' time on the cable. */
+  private emit(m: Uint8Array) {
+    if (!this.on) return;
+    setTimeout(() => this.on && this.ears3.forEach((e) => e(m)), 1 + m.length * 0.32);
+  }
+  private note(what: string) {
+    this.heard.unshift({ at: Date.now(), what });
+    this.heard.length = Math.min(this.heard.length, 10);
+  }
+
+  // ---- the Patch the sound reads
+  get(key: string) {
+    return this.values.get(key) ?? 64;
+  }
+  sw(key: string) {
+    return this.switches.get(key) ?? 0;
+  }
+  get selection(): Selection {
+    return { osc: this.sw("oscSelect"), lfo: this.sw("lfoSelect"), pwm: this.sw("pwmSource"), src: this.sw("source") };
+  }
+
+  switchOff() {
+    this.on = false;
+    this.faults.silent = true;
+    this.sound?.allOff(this);
+    this.notes.clear();
+    this.tell();
+  }
+  /** As after power: the firmware chosen, Program mode, the program it had. */
+  switchOn(firmware = this.firmware) {
+    if (this.boot === "done" && this.update?.written) this.firmware = FIRMWARE_OF.get(this.update.version.join(" ")) ?? this.firmware;
+    else this.firmware = firmware;
+    this.boot = null;
+    this.update = null;
+    this.on = true;
+    this.faults.silent = false;
+    this.mode = 0;
+    this.typed = null;
+    this.playing = false;
+    this.load(this.program);
+    this.tell();
+  }
+
+  /** Power on with MODE held: the boot loader shows "nu oS" and waits for AUDITION. Nothing of the OS runs. */
+  switchOnHoldingMode() {
+    this.switchOff();
+    this.on = true;
+    this.faults.silent = false;
+    this.boot = "nu";
+    this.update = null;
+    this.note("switched on with MODE held: nu oS");
+    this.tell();
+  }
+  /** AUDITION pressed by hand: in the boot loader it moves "nu oS" on to "SE nd". */
+  pressAudition() {
+    if (this.boot === "nu") {
+      this.boot = "send";
+      this.note("AUDITION pressed: SE nd");
+      return this.tell();
+    }
+    if (!this.boot) (this.key(KEY.audition, true), this.key(KEY.audition, false));
+  }
+  /** What the display shows, as text, whatever runs (the page reads it only while the OS runs). */
+  shown(): string {
+    const b = this.boot;
+    if (b === "nu") return this.ms % 1024 < 512 ? "nu" : "oS";
+    if (b === "send") return this.ms % 1024 < 512 ? "SE" : "nd";
+    if (b === "done") return this.ms % 1024 < 512 ? "tn" : "oF";
+    if (b === "pa") return this.ms % 1024 < 512 ? "PA" : "ER";
+    if (b === "cs") return this.ms % 1024 < 512 ? "CS" : "ER";
+    if (typeof b === "number") return b >= 100 ? "00" : String(b).padStart(2, "0");
+    if (!this.on) return "  ";
+    const [a, c] = this.display();
+    return `${charOfSeg(a)}${charOfSeg(c)}`;
+  }
+  /** One message in the boot loader: the update file's start, blocks and end, checked in order (the demo checks the order and
+   *  the count; the unit also checks every block's sum and the total). */
+  private bootMessage(m: Uint8Array) {
+    if (this.boot !== "send" && typeof this.boot !== "number") return; // before AUDITION, or after an error: nothing is taken
+    if (!HEAD.every((x, i) => m[i] === x) || m[6] !== 0x7f) return;
+    const type = m[7] ?? 0, ver: [number, number] = [m[9] ?? 0, m[10] ?? 0];
+    const fail = (why: "pa" | "cs") => ((this.boot = why), this.note(why === "pa" ? "PA ER: a bad block; nothing written" : "CS ER: a bad end or total; nothing written"), this.tell());
+    if (type === 0x7f) {
+      this.update = { blocks: u7(m, 13, 2), next: 0, version: ver, written: false };
+      this.boot = 0;
+      return this.tell();
+    }
+    const u = this.update;
+    if (!u || ver[0] !== u.version[0] || ver[1] !== u.version[1]) return fail("pa");
+    if (type === 0x7e) {
+      const n = u7(m, 13, 2);
+      if (this.loseBlock && n === 40) {
+        this.loseBlock = false;
+        return; // lost on the way: the next block's number is wrong
+      }
+      if (n !== u.next) return fail("pa");
+      u.next++;
+      const pct = Math.floor((100 * u.next) / Math.max(1, u.blocks));
+      if (pct !== this.boot) (this.boot = pct), this.tell();
+      return;
+    }
+    if (type === 0x7d) {
+      if (u.next !== u.blocks) return fail("cs");
+      u.written = true;
+      this.boot = "done";
+      this.note("tn oF: written");
+      return this.tell();
+    }
+  }
+
+  /** A program: one of our patches by its last digit. */
+  load(program: number) {
+    this.program = program;
+    this.values = new Map(Object.entries(INIT));
+    this.switches = new Map([["octave0", 1], ["octave1", 1], ["octave2", 1], ["slope", 1]]);
+    for (const [k, v] of Object.entries(FLAVOUR[program % 10] ?? {})) (k.startsWith("cc") || k.startsWith("n") ? this.values : this.switches).set(k, v);
+    this.edited = false;
+    this.sound?.update(this);
+  }
+
+  // ---- the panel
+  private display(): [number, number] {
+    const two = (n: number) => String(n % 100).padStart(2, "0");
+    let [a, b] = segmentsOf(this.mode === 1 ? two(this.rx) : this.mode === 2 ? two(this.tx) : this.mode === 4 ? two(this.saveTo) : this.typed !== null ? `${this.typed}-` : two(this.program));
+    if (this.mode === 0 && this.edited) a |= 0x80;
+    if (this.mode === 4) b |= 0x80;
+    return [a, b];
+  }
+  /** The LED port, active low; bit 7 (the DSP's reset) stays high, as on a running unit. */
+  pbdr() {
+    let lit = 1 << this.mode;
+    if (this.sw("function") === 1) lit |= 1 << 6;
+    return 0xff & ~lit;
+  }
+  panelBytes(): Uint8Array {
+    const d = new Uint8Array(PANEL_BYTES);
+    const [a, b] = this.display();
+    d.set([(this.ms >>> 24) & 255, (this.ms >>> 16) & 255, (this.ms >>> 8) & 255, this.ms & 255], 0);
+    d[6] = d[8] = d[12] = a;
+    d[7] = d[9] = d[13] = b;
+    d[10] = a & 0x80;
+    d[11] = b & 0x80;
+    d[22] = this.pbdr();
+    d[24] = Math.floor(this.program / 100) << 5;
+    d[26] = this.pbdr();
+    d[27] = this.mode;
+    return d;
+  }
+
+  key(code: number, down: boolean) {
+    this.note(`${keyName(code)} ${down ? "pressed" : "let go"}`);
+    if (code === KEY.audition) {
+      if (this.mode === 3 && down) this.playing = !this.playing;
+      else if (this.mode !== 3) down ? this.play(60, 100) : this.stopNote(60);
+      return this.tell();
+    }
+    if (!down) return this.tell();
+    if (code === KEY.mode) {
+      this.mode = this.mode === 0 ? 4 : this.mode - 1;
+      this.typed = null;
+    } else if (code === KEY["+"] || code === KEY["-"]) {
+      const by = code === KEY["+"] ? 1 : -1;
+      if (this.mode === 0 || this.mode === 3) this.load(((this.program - 100 + by + 400) % 400) + 100);
+      else if (this.mode === 1) this.rx = ((this.rx - 1 + by + 16) % 16) + 1;
+      else if (this.mode === 2) this.tx = ((this.tx - 1 + by + 16) % 16) + 1;
+      else this.saveTo = ((this.saveTo - 100 + by + 400) % 400) + 100;
+    } else if (code >= 0x30 && code <= 0x39 && this.mode === 0 && this.sw("function") === 0) {
+      const n = code - 0x30;
+      if (this.typed === null) this.typed = n;
+      else {
+        this.load(Math.floor(this.program / 100) * 100 + this.typed * 10 + n);
+        this.typed = null;
+      }
+    }
+    this.tell();
+  }
+  /** A knob moved, from op 08 or by hand: the sound follows and its CC goes out on the Tx channel. */
+  knob(slot: number, value: number, by: "page" | "hand") {
+    const k = knobBySlot.get(slot);
+    if (!k) return;
+    this.setKnob(k, value);
+    this.note(`${k.label} turned to ${value}${by === "hand" ? " on the unit" : ""}`);
+    const key = k.key(this.selection), ch = this.tx - 1;
+    if (key === "mix12") {
+      const [l1, l2] = mix12(value);
+      this.emit(Uint8Array.from([0xb0 | ch, 72, l1]));
+      this.emit(Uint8Array.from([0xb0 | ch, 73, l2]));
+    } else if (key.startsWith("n")) {
+      this.emit(Uint8Array.from([0xb0 | ch, 98, Number(key.slice(1))]));
+      this.emit(Uint8Array.from([0xb0 | ch, 6, value]));
+    } else this.emit(Uint8Array.from([0xb0 | ch, Number(key.slice(2)), value]));
+    this.tell();
+  }
+  private setKnob(k: KnobDef, value: number) {
+    this.values.set(k.key(this.selection), value);
+    if (k.id === "mix12") [72, 73].forEach((c, i) => this.values.set(`cc${c}`, mix12(value)[i] ?? 0));
+    this.edited = true;
+    this.sound?.update(this);
+  }
+  /** A switch moved by hand (the page can't move the unit's switches yet). */
+  setSwitch(id: string, position: number) {
+    const d = switchById.get(id);
+    if (!d) return;
+    this.switches.set(switchKey(d, this.selection), position);
+    this.note(`${d.label} set to ${d.positions[position]}`);
+    this.sound?.update(this);
+    this.tell();
+  }
+  private play(note: number, vel: number) {
+    this.notes.add(note);
+    this.sound?.noteOn(note, vel, this);
+  }
+  private stopNote(note: number) {
+    this.notes.delete(note);
+    this.sound?.noteOff(note, this);
+  }
+  get sounding() {
+    return this.sound?.sounding ?? this.notes.size;
+  }
+
+  // ---- what comes in
+  protected loop() {
+    this.ms += 5;
+  }
+  protected short(m: Uint8Array) {
+    if (!this.on || this.boot !== null) return;
+    const s = m[0] ?? 0;
+    if ((s & 15) !== this.rx - 1 || s >= 0xf0) return;
+    const [d1 = 0, d2 = 0] = [m[1], m[2]];
+    const kind = s & 0xf0;
+    if (kind === 0x90 && d2 > 0) this.play(d1, d2);
+    else if (kind === 0x80 || kind === 0x90) this.stopNote(d1);
+    else if (kind === 0xb0) {
+      if (d1 === 98) this.nrpnNumber = d2;
+      else if (d1 === 6 && this.nrpnNumber !== null) this.values.set(`n${this.nrpnNumber}`, d2);
+      else if (d1 === 120 || d1 >= 123) {
+        this.sound?.allOff(this);
+        this.notes.clear();
+      } else {
+        this.values.set(`cc${d1}`, d2);
+        if (d1 === 72 || d1 === 73) this.values.set("mix12", mixFromLevels(this.get("cc72"), this.get("cc73")));
+        this.edited = true;
+      }
+      this.sound?.update(this);
+    } else if (kind === 0xc0) this.load(Math.floor(this.program / 100) * 100 + Math.min(99, d1));
+    this.tell();
+  }
+  protected answer(m: Uint8Array): Uint8Array | null {
+    if (this.on && this.boot !== null) return (this.bootMessage(m), null);
+    if (!this.on || !HEAD.every((b, i) => m[i] === b) || m[m.length - 1] !== 0xf7) return null;
+    const ch = m[6] ?? 0;
+    if (ch !== 0x7f && ch !== this.rx - 1) return null;
+    const type = m[7] ?? 0;
+    const ver = VERSION[this.firmware];
+    if (type === DUMP.askSound || type === DUMP.askGlobals) {
+      if (m.length !== 14) return null;
+      const data = type === DUMP.askSound ? this.programBytes() : this.globalBytes();
+      return Uint8Array.from([...HEAD, 0x7f, type === DUMP.askSound ? DUMP.sound : DUMP.globals, 0, ver[0], ver[1], 0, 0, ...data, 0xf7]);
+    }
+    if (type !== MON || this.firmware === "stock") return null; // the stock parser resets on any type from 4 to 0x3F
+    return this.monitor(m);
+  }
+  private monitor(m: Uint8Array): Uint8Array | null {
+    const op = m[8] ?? 0, addr = u7(m, 9, 4), n = u7(m, 13, 2);
+    const nib = m.subarray(15, -1);
+    if (nib.length !== 2 * n && !(op === OP.peek && nib.length === 0)) return null; // cut short: the collector waits, then drops it
+    const payload = unNibble(nib, 0, nib.length / 2);
+    const out = (...body: number[]) => Uint8Array.from([...HEAD, 0x7f, MON, ...body, 0xf7]);
+    const no = (code: number) => out(0x7f, op, code);
+    const v305 = this.firmware === "3.0.05";
+    if ((op === OP.load || op === OP.stockDsp) && this.firmware === "3.0.03") return no(1);
+    switch (op) {
+      case OP.ping:
+        return out(0x40, ...VERSION[this.firmware], ..."ASM1".split("").map((c) => c.charCodeAt(0)));
+      case OP.peek: {
+        if (n < 1 || n > 256) return no(2);
+        const at = addr - 0xfffd20;
+        if (at < 0 || at + n > 26) return no(3); // the demo unit has only its panel's RAM to show
+        return out(0x41, ...b7(addr, 4), ...b7(n, 2), ...nibbles(this.panelBytes().subarray(at, at + n)));
+      }
+      case OP.poke: case OP.call: case OP.dspWrite: case OP.dspRead:
+        return no(op === OP.poke || op === OP.call ? 3 : 9);
+      case OP.play:
+        if (this.playing) return no(5);
+        this.playing = true;
+        this.tell();
+        return out(0x44);
+      case OP.stop: {
+        const was = this.playing;
+        this.playing = false;
+        this.tell();
+        return out(0x45, was ? 1 : 0);
+      }
+      case OP.keys: {
+        if (n < 2 || n > 16 || n % 2) return no(2);
+        for (let i = 0; i < n; i += 2) this.key(payload[i + 1] ?? 0, (payload[i] ?? 0) === 1);
+        return out(0x46, n / 2);
+      }
+      case OP.panel:
+        if (n) return no(2);
+        return out(0x47, ...nibbles(this.panelBytes()));
+      case OP.knob: {
+        if (n !== 2) return no(2);
+        const [slot = 0, value = 0] = payload;
+        if (slot > 0x18 || value > 127) return no(3);
+        this.knob(slot, value, "page");
+        return out(0x48);
+      }
+      case OP.load:
+        return this.playing ? no(5) : no(6); // the demo unit runs no DSP program of ours
+      case OP.stockDsp:
+        return n ? no(2) : this.playing ? no(5) : no(9);
+      case OP.stage: {
+        if (!v305) return no(1); // allowed in any state: staging is free RAM
+        if (n < 1 || n > 128) return no(2);
+        if (addr < STAGING.from || addr + n > STAGING.to) return no(3);
+        this.staging.set(payload, addr - STAGING.from);
+        return out(0x4d, payload.reduce((a, x) => a + x, 0) & 0x7f);
+      }
+      case OP.gate:
+        return !v305 ? no(1) : n ? no(2) : this.playing ? no(5) : no(9); // 1 only from our program, 0 only after 0E opened it
+      default:
+        return no(1);
+    }
+  }
+  programBytes(): Uint8Array {
+    const d = new Uint8Array(128);
+    for (const [key, at] of PROGRAM_BYTES) d[at] = this.get(key) & 0x7f;
+    return d;
+  }
+  globalBytes(): Uint8Array {
+    const d = new Uint8Array(256);
+    d[2] = 1;
+    d[GLOBAL.rx] = this.rx - 1;
+    d[GLOBAL.tx] = this.tx - 1;
+    return d;
+  }
+  /** Turn a knob by hand, as somebody at the unit would. */
+  turn(id: string, value: number) {
+    const k = KNOBS.find((x) => x.id === id);
+    if (k) this.knob(k.slot, value, "hand");
+  }
+  override close() {
+    super.close();
+    this.sound?.allOff(this);
+  }
+}
+
+export const KEY_NAMES: Record<number, string> = {
+  [KEY.mode]: "SELECT (mode)", [KEY.audition]: "AUDITION (demo)", [KEY["+"]]: "+ (write)", [KEY["-"]]: "− (compare)",
+  ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [0x30 + i, String(i)])),
+};
+export const keyName = (code: number) => KEY_NAMES[code] ?? `key ${code.toString(16)}`;
+export { NO_SELECTION, SWITCHES };

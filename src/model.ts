@@ -1,0 +1,579 @@
+/** The page's one source of truth: which unit, whether it answers and with which build, what its panel shows, what the page
+ *  knows of the sound, the keys held, and the firmware steps. Views read it and call its actions; only this file and device.ts
+ *  touch MIDI.
+ *
+ *  - Until our firmware has answered a ping nothing goes out by itself but the ping (the session's own rule). Notes, CCs and
+ *    knob moves go out only while it answers; a firmware step or a backup the owner starts sends what that step needs.
+ *  - Reading the panel (op 07) is the regular poll; a knob turned on the unit arrives as its CC on the Tx channel.
+ *  - A value the page has just set isn't pulled back by an older one from the unit (HOLD_MS).
+ *  - Held keys and notes are let go on Notes off, on disconnect and when the tab closes. */
+import { useEffect, useReducer } from "preact/hooks";
+import { guardJobs, holdUnit } from "../kit/src/core/guards.js";
+import { Keys, keyRules } from "../kit/src/core/keys.js";
+import { Log } from "../kit/src/core/log.js";
+import { MidiPorts, midiSupport, requestMidi, type MidiSupport } from "../kit/src/core/midi.js";
+import { Poller } from "../kit/src/core/poller.js";
+import { tap, type Port } from "../kit/src/core/port.js";
+import type { Report } from "../kit/src/core/report.js";
+import { NoAnswer, Refused, Session, type Exchange } from "../kit/src/core/session.js";
+import {
+  DUMP, GLOBAL, OP, TIMEOUT_MS, allNotesOff, buildOf, cc, dumpData, dumpRequest, keyEvent, knobReading, noteOff, noteOn, nrpn, ping, replyTo,
+  type Build, type PanelRead, type Reply,
+} from "./device.js";
+import { checkStock, demoFile, fileVersion, isDemoFile, makeFirmware, messagesOf, sendPaced, sha256 } from "./fwbridge.js";
+import { describer } from "./meaning.js";
+import { KNOBS, NO_SELECTION, PROGRAM_BYTES, SWITCHES, mix12, mixFromLevels, switchKey, type KnobDef, type Selection } from "./params.js";
+import { Synth } from "./sound.js";
+import { DemoUnit, VERSION, keyName, type Firmware } from "./unit.js";
+
+export const REPO = "jonnosan/astatdsp";
+export const SOURCES = { firmware: `https://github.com/${REPO}/tree/main/firmware`, page: `https://github.com/${REPO}`, notes: "https://github.com/jonnosan/jtx-undocumented-midi-details" };
+export const TABS = ["Start", "Play", "Sounds", "Voices (DSP)", "Firmware", "MIDI log", "Help"] as const;
+export type Tab = (typeof TABS)[number];
+const LOCK = "astatdsp-unit";
+const HOLD_MS = 400;
+const POLL_GAP_MS = 120;
+/** The update's pace: 0.5 s between messages, as the unit was updated (its loader writes each block before the next). */
+export const FIRMWARE_GAP_MS = 500;
+const DEMO_GAP_MS = 40;
+
+export type Who = "page" | "unit" | "sound";
+export interface Touched {
+  label: string;
+  value: number;
+  words: string;
+  print: string;
+  by: Who;
+  at: number;
+}
+export type FwStep = "for-me" | "risks" | "backup" | "file" | "mode" | "send" | "restart" | "check" | "back" | "trouble";
+export const FW_STEPS: [FwStep, string][] = [
+  ["for-me", "1. Is this for me?"], ["risks", "2. Risks, and the way back"], ["backup", "3. Back up (optional)"], ["file", "4. Make the file"],
+  ["mode", "5. Update mode"], ["send", "6. Send"], ["restart", "7. Restart"], ["check", "8. Check it took"], ["back", "Going back"], ["trouble", "Nothing happens?"],
+];
+export interface FwFile {
+  name: string;
+  syx: Uint8Array;
+  /** the SHA-256 of what is sent */
+  sha: string;
+  /** the SHA-256 of the file the owner chose */
+  chosenSha: string;
+  messages: number;
+  /** the stock file sent as it is (going back), not our firmware */
+  stock: boolean;
+  demo: boolean;
+  version: [number, number] | null;
+}
+
+export class Model {
+  tab: Tab = "Start";
+  mode: "none" | "demo" | "unit" = "none";
+  readonly support: MidiSupport;
+  readonly demoOnly: boolean;
+  unit: DemoUnit | null = null;
+  ports: MidiPorts | null = null;
+  session: Session | null = null;
+  keys: Keys | null = null;
+  log = new Log(describer(), 24_000);
+  /** what the last ping said; null until our firmware answered */
+  version: [number, number] | null = null;
+  build: Build | null = null;
+  /** the unit stopped answering, since (ms), or null */
+  silentSince: number | null = null;
+  panel: PanelRead | null = null;
+  panelAt = 0;
+  values = new Map<string, number>();
+  /** where each value came from */
+  origin = new Map<string, "dump" | "unit" | "page">();
+  switches = new Map<string, number>();
+  touched: Touched | null = null;
+  /** the A-Station's Rx channel: where notes and CCs go */
+  channel = readChannel();
+  /** the Tx channel, if the globals were read: where its knobs' CCs come from */
+  txChannel: number | null = null;
+  /** knobs as the unit's own knob (op 08), or as their CC */
+  knobsBy: "knob" | "cc" = "knob";
+  octave = 0;
+  velocity = 100;
+  notes = new Set<number>();
+  message = "";
+  fw: { step: FwStep; file: FwFile | null; busy: string; error: string; done: number; total: number; msLeft: number; result: string } = { step: "for-me", file: null, busy: "", error: "", done: 0, total: 0, msLeft: 0, result: "" };
+  /** while the unit may be in update mode (steps 5 to 7): nothing goes out by itself, not even a ping */
+  private quietEnd: (() => void) | null = null;
+  private abortSend: AbortController | null = null;
+  private poller: Poller | null = null;
+  private offs: (() => void)[] = [];
+  private setAt = new Map<string, number>();
+  private nrpnIn: number | null = null;
+  private ears = new Set<() => void>();
+
+  constructor(o: { demoOnly?: boolean } = {}) {
+    this.demoOnly = o.demoOnly ?? false;
+    this.support = typeof navigator === "undefined" ? { ok: false, reason: "no-webmidi" } : midiSupport();
+  }
+  subscribe(fn: () => void) {
+    this.ears.add(fn);
+    return () => void this.ears.delete(fn);
+  }
+  tell() {
+    for (const e of [...this.ears]) e();
+  }
+  go(tab: Tab) {
+    this.tab = tab;
+    this.tell();
+  }
+  get linked() {
+    return this.session?.status.phase === "ready" && !!this.build;
+  }
+  get selection(): Selection {
+    return { osc: this.sw("oscSelect"), lfo: this.sw("lfoSelect"), pwm: this.sw("pwmSource"), src: this.sw("source") };
+  }
+  sw(key: string) {
+    return this.switches.get(key) ?? (key.startsWith("octave") ? 1 : 0);
+  }
+  valueOf(k: KnobDef): number | null {
+    return this.values.get(k.key(this.selection)) ?? null;
+  }
+  switchValue(id: string): number | null {
+    const d = SWITCHES.find((s) => s.id === id);
+    if (!d) return null;
+    if (this.mode === "demo" && this.unit) return this.unit.sw(switchKey(d, this.unit.selection));
+    return this.switches.get(switchKey(d, this.selection)) ?? null;
+  }
+
+  // ---- connecting
+
+  /** The demo unit, with sound; `firmware`: what it starts with (stock, for the firmware steps). */
+  startDemo(firmware: Firmware = "3.0.05") {
+    this.stop();
+    const u = new DemoUnit(firmware);
+    try {
+      u.sound = Synth.make();
+    } catch {
+      u.sound = null;
+    }
+    u.start();
+    this.unit = u;
+    this.mode = "demo";
+    this.offs.push(u.onChange(() => this.fromDemo()));
+    this.link(u);
+    this.session?.recheck();
+    this.tell();
+  }
+  /** Only on the owner's click: the browser may ask for MIDI permission. */
+  async connect(): Promise<void> {
+    if (!this.support.ok) {
+      this.message = noMidi(this.support);
+      return this.tell();
+    }
+    let access;
+    try {
+      access = await requestMidi();
+    } catch {
+      this.message = "The browser did not allow MIDI. Allow it for this page (the icon by the address) and try again.";
+      return this.tell();
+    }
+    this.stop();
+    const ports = new MidiPorts(access);
+    this.ports = ports;
+    this.mode = "unit";
+    this.link(ports.port);
+    const s = this.session;
+    this.offs.push(
+      ports.watch((link, back) => {
+        if (link !== "open") s?.unplugged();
+        if (back) s?.recheck();
+        this.tell();
+      }),
+    );
+    if (ports.link === "open") s?.recheck();
+    else s?.unplugged();
+    this.tell();
+  }
+
+  private link(port: Port) {
+    const s = new Session(
+      tap(port, (d, m) => this.log.add(d, m)),
+      { message: ping.message, match: (m) => this.pinged(m) },
+      TIMEOUT_MS,
+    );
+    this.session = s;
+    this.keys = new Keys(s, {
+      down: (x, c) => this.keyJob(x, c, true),
+      up: (x, c) => this.keyJob(x, c, false),
+      upAtOnce: (c) => (this.linked ? (s.port.send(keyEvent(c, false)), true) : false),
+      name: keyName,
+    }, keyRules({ holdMs: 8000 }));
+    this.offs.push(this.keys.subscribe(() => this.tell()));
+    this.offs.push(s.port.listen((m) => this.heard(m)));
+    let was = s.status.phase;
+    this.offs.push(
+      s.subscribe((now) => {
+        if (now.phase === "silent" && was !== "silent") this.silentSince = Date.now();
+        if (now.phase === "ready") this.silentSince = null;
+        if (now.phase === "ready" && was !== "ready" && this.build) void this.readSound();
+        if (now.phase !== "ready") this.panel = null;
+        was = now.phase;
+        this.tell();
+      }),
+    );
+    this.quietEnd = null;
+    if (this.fw.step === "mode" || this.fw.step === "send" || this.fw.step === "restart") this.quiet(true); // before the poller's first read
+    this.poller = new Poller(s, [{ every: 1, job: (x) => this.readPanel(x) }], {
+      gapMs: POLL_GAP_MS, retryMs: 1000,
+      paused: () => (typeof document !== "undefined" && document.hidden) || (!!this.ports && this.ports.link !== "open"),
+    });
+    this.offs.push(holdUnit(LOCK, s.busy), guardJobs(s));
+  }
+  private pinged(m: Uint8Array) {
+    const r = ping.match(m);
+    if (!r) return undefined;
+    this.version = r.version;
+    this.build = buildOf(r.version);
+    return r;
+  }
+  /** The regular read: the display and lights, when the build has the panel op. Otherwise only a ping (it keeps the line checked). */
+  private async readPanel(x: Exchange) {
+    if (!this.build?.panel) {
+      await x(ping.message, (m) => this.pinged(m));
+      return this.tell();
+    }
+    const r = await x(request7(), replyTo<Extract<Reply, { op: 7 }>>(OP.panel));
+    if (r.op === 7) {
+      this.panel = r.panel;
+      this.panelAt = Date.now();
+      this.tell();
+    }
+  }
+  /** After our firmware answered: the globals (the channels) and the current sound (what the knobs show). */
+  async readSound() {
+    const s = this.session, v = this.version;
+    if (!s || !v) return;
+    try {
+      const g = await s.run((x) => x(dumpRequest(DUMP.askGlobals, v), (m) => dumpData(m, DUMP.globals), 2500));
+      if (g) {
+        this.setChannel((g[GLOBAL.rx] ?? 0) + 1);
+        this.txChannel = (g[GLOBAL.tx] ?? 0) + 1;
+      }
+      const d = await s.run((x) => x(dumpRequest(DUMP.askSound, v), (m) => dumpData(m, DUMP.sound), 2500));
+      if (d) {
+        for (const [key, at] of PROGRAM_BYTES) this.setValue(key, d[at] ?? 0, "dump");
+        this.setValue("mix12", mixFromLevels(d[37] ?? 0, d[38] ?? 0), "dump");
+      }
+    } catch {
+      /* not answered: the knobs stay "not read" */
+    }
+    this.tell();
+  }
+
+  // ---- what the unit sends by itself
+
+  private heard(m: Uint8Array) {
+    const st = m[0] ?? 0;
+    if ((st & 0xf0) !== 0xb0) return;
+    const ch = (st & 15) + 1;
+    if (ch !== (this.txChannel ?? this.channel)) return;
+    const n = m[1] ?? 0, v = m[2] ?? 0;
+    let key: string;
+    if (n === 98) return void (this.nrpnIn = v);
+    if (n === 6 && this.nrpnIn !== null) key = `n${this.nrpnIn}`;
+    else key = `cc${n}`;
+    if (Date.now() - (this.setAt.get(key) ?? 0) < HOLD_MS) return;
+    this.setValue(key, v, "unit");
+    if (n === 72 || n === 73) this.setValue("mix12", mixFromLevels(this.values.get("cc72") ?? 0, this.values.get("cc73") ?? 0), "unit");
+    const k = KNOBS.find((x) => x.key(this.selection) === key) ?? (n === 72 || n === 73 ? KNOBS.find((x) => x.id === "mix12") : undefined);
+    if (k) this.touch(k, "unit");
+    this.tell();
+  }
+  /** The demo unit's switches are the model's: the page shows them as the unit has them. */
+  private fromDemo() {
+    const u = this.unit;
+    if (u) for (const [k, v] of u.switches) this.switches.set(k, v);
+    this.tell();
+  }
+  private setValue(key: string, v: number, from: "dump" | "unit" | "page") {
+    this.values.set(key, v);
+    this.origin.set(key, from);
+  }
+  private touch(k: KnobDef, by: Who) {
+    const v = this.valueOf(k) ?? 0;
+    this.touched = { label: k.label, value: v, words: k.say(v), print: k.print(this.selection), by, at: Date.now() };
+  }
+
+  // ---- actions from the page
+
+  /** Why the page's controls can't reach the unit just now, or "". */
+  get cantSend(): string {
+    if (this.mode === "none") return "Connect a unit or start the demo unit first.";
+    if (!this.linked) return this.build === null && this.version ? "This build of the firmware isn't one the page knows." : "The unit doesn't answer yet.";
+    return this.session?.busy.holds("controls") ?? "";
+  }
+  turn(k: KnobDef, value: number) {
+    const v = Math.max(0, Math.min(127, Math.round(value)));
+    const key = k.key(this.selection);
+    this.setValue(key, v, "page");
+    if (k.id === "mix12") mix12(v).forEach((l, i) => this.setValue(`cc${72 + i}`, l, "page"));
+    this.setAt.set(key, Date.now());
+    this.touch(k, "page");
+    this.tell();
+    const s = this.session;
+    if (!s || this.cantSend) return;
+    if (this.knobsBy === "knob" && this.build?.panel) {
+      s.run((x) => x(knobReading(k.slot, v), replyTo(OP.knob)), { key: `knob${k.slot}`, control: true }).catch(this.oops);
+    } else {
+      const ch = this.channel;
+      const msgs = key === "mix12" ? mix12(v).map((l, i) => cc(ch, 72 + i, l)) : key.startsWith("n") ? nrpn(ch, Number(key.slice(1)), v) : [cc(ch, Number(key.slice(2)), v)];
+      for (const m of msgs) s.port.send(m);
+    }
+  }
+  /** A switch: on the demo unit it moves; a real unit's switches can't be moved from the page yet (their events aren't traced). */
+  flip(id: string, position: number) {
+    if (this.mode === "demo" && this.unit) this.unit.setSwitch(id, position);
+  }
+  private async keyJob(x: Exchange, code: number, down: boolean) {
+    const r = await x(keyEvent(code, down), replyTo(OP.keys));
+    if (r?.op === "refused") throw new Refused(`The unit refused the key: ${r.why}`);
+    return r;
+  }
+  keyDown(code: number) {
+    if (!this.build?.panel) return this.say("This build has no way to press the unit's keys from the page.");
+    this.keys?.down(code);
+  }
+  keyUp(code: number) {
+    this.keys?.up(code);
+  }
+  playNote(note: number) {
+    const s = this.session;
+    if (!s || this.cantSend || this.notes.has(note)) return;
+    this.notes.add(note);
+    s.port.send(noteOn(this.channel, note, this.velocity));
+    this.tell();
+  }
+  endNote(note: number) {
+    const s = this.session;
+    if (!this.notes.delete(note) || !s) return;
+    s.port.send(noteOff(this.channel, note));
+    this.tell();
+  }
+  /** Notes off: every note the page holds let go, every held key let go, and CC 123 (all notes off) on the channel. */
+  notesOff() {
+    const s = this.session;
+    this.keys?.releaseAll();
+    if (s && !this.quietEnd && s.status.phase !== "closed" && s.status.phase !== "unplugged") {
+      for (const n of this.notes) s.port.send(noteOff(this.channel, n));
+      s.port.send(allNotesOff(this.channel));
+    }
+    this.notes.clear();
+    this.unit?.sound?.allOff(this.unit);
+    this.tell();
+  }
+  setChannel(ch: number) {
+    if (ch < 1 || ch > 16) return;
+    this.notesOff();
+    this.channel = ch;
+    try {
+      localStorage.setItem("astatdsp:channel", String(ch));
+    } catch {
+      /* not kept: chosen again next time */
+    }
+    this.tell();
+  }
+
+  // ---- the firmware steps (W3, W4)
+
+  get gapMs() {
+    return this.mode === "demo" ? DEMO_GAP_MS : FIRMWARE_GAP_MS;
+  }
+  fwGo(step: FwStep) {
+    this.fw = { ...this.fw, step, error: "" };
+    this.quiet(step === "mode" || step === "send" || step === "restart");
+    this.tell();
+  }
+  /** Steps 5 to 7: the unit may be in its boot loader, which must hear nothing but the file. Polling and pings wait until the
+   *  owner says the unit is back (step 8's check). */
+  get isQuiet() {
+    return this.quietEnd !== null;
+  }
+  private quiet(on: boolean) {
+    if (on && !this.quietEnd && this.session) this.quietEnd = this.session.busy.begin(QUIET, { controls: true, polls: true });
+    if (!on && this.quietEnd) (this.quietEnd(), (this.quietEnd = null));
+  }
+  /** B4: the owner's astat2102.syx made into ours, or (going back) checked and sent as it is. Errors are the maker's words. */
+  async chooseFile(name: string, bytes: Uint8Array, stock: boolean) {
+    this.fw = { ...this.fw, busy: "Checking the file…", error: "", file: null };
+    this.tell();
+    try {
+      let syx: Uint8Array, sha: string, chosenSha: string;
+      if (stock) {
+        chosenSha = sha = await checkStock(bytes);
+        syx = bytes;
+      } else {
+        const made = await makeFirmware(bytes);
+        (syx = made.syx), (sha = made.resultSha), (chosenSha = made.stockSha);
+      }
+      this.fw = { ...this.fw, busy: "", file: { name, syx, sha, chosenSha, messages: messagesOf(syx).length, stock, demo: false, version: fileVersion(syx) } };
+    } catch (e) {
+      this.fw = { ...this.fw, busy: "", error: e instanceof Error ? e.message : String(e) };
+    }
+    this.tell();
+  }
+  /** The demo unit's made-up file: OS 3.0.05, or for going back the stock version. */
+  chooseDemoFile(stock: boolean) {
+    const syx = demoFile(stock ? VERSION.stock : VERSION["3.0.05"]);
+    void sha256(syx).then((sha) => {
+      this.fw = { ...this.fw, error: "", file: { name: stock ? "demo astat2102.syx" : "demo astat3005.syx", syx, sha, chosenSha: sha, messages: messagesOf(syx).length, stock, demo: true, version: fileVersion(syx) } };
+      this.tell();
+    });
+  }
+  /** B5: the file to the unit in update mode, one message every half second; the long job's guards hold meanwhile. */
+  async sendFile() {
+    const f = this.fw.file, s = this.session;
+    if (!f || !s) return;
+    if (f.demo && this.mode !== "demo") return this.fwFail("That is the demo unit's made-up file. It is never sent to a real unit: choose your own file in step 4.");
+    if (!f.demo && this.mode === "demo") return this.fwFail("The demo unit takes only its own made-up file: use the button in step 4.");
+    if (this.mode === "unit" && this.ports?.link !== "open") return this.fwFail("Choose the MIDI ports first (at the top of the page), with the unit showing SE nd.");
+    const other = s.busy.count > (this.quietEnd ? 1 : 0) ? (s.busy.holds("job") ?? "Another tab of this page is using the unit: close it first.") : null;
+    if (other) return this.fwFail(other);
+    const end = s.busy.begin("sending the firmware: leave the tab open and the unit on", { job: true });
+    const stop = new AbortController();
+    this.abortSend = stop;
+    this.fw = { ...this.fw, busy: "sending", error: "", done: 0, total: f.messages, msLeft: f.messages * this.gapMs, result: "" };
+    this.tell();
+    try {
+      await sendPaced(s.port, f.syx, {
+        gapMs: this.gapMs,
+        signal: stop.signal,
+        onProgress: (done, total, msLeft) => ((this.fw = { ...this.fw, done, total, msLeft }), this.tell()),
+      });
+      this.fw = { ...this.fw, busy: "", result: "sent", step: "restart" };
+    } catch (e) {
+      const stopped = stop.signal.aborted;
+      this.fw = { ...this.fw, busy: "", result: stopped ? "stopped" : "failed", error: stopped ? "Stopped. A send that stops part-way writes nothing: the unit still has its old OS. Start again from update mode (step 5)." : `The send broke off: ${e instanceof Error ? e.message : e}. Nothing is written by a send that stops part-way: switch the unit off and start again from update mode (step 5).` };
+    } finally {
+      this.abortSend = null;
+      end();
+      this.tell();
+    }
+  }
+  cancelSend() {
+    this.abortSend?.abort();
+  }
+  private fwFail(error: string) {
+    this.fw = { ...this.fw, error };
+    this.tell();
+  }
+  /** B6: ask the unit again, after it was switched off and on. */
+  async check() {
+    const s = this.session;
+    if (!s) return this.fwFail("Connect first: Your unit at the top, or the demo unit.");
+    this.quiet(false);
+    this.version = this.build = null;
+    s.recheck();
+    this.fw = { ...this.fw, busy: "asking", result: "" };
+    this.tell();
+    try {
+      await s.run(async () => 0);
+      this.fw = { ...this.fw, busy: "", result: versionWords(this.version) };
+    } catch (e) {
+      this.fw = { ...this.fw, busy: "", result: e instanceof NoAnswer ? "no answer" : String(e) };
+    }
+    this.tell();
+  }
+  /** B3: a stock dump to a file. Works on the stock OS too: the owner asks for it. */
+  async backup(what: "sound" | "globals"): Promise<Uint8Array | null> {
+    const s = this.session;
+    if (!s || s.status.phase === "unplugged" || s.status.phase === "closed") return (this.fwFail("Connect first, with the unit running normally."), null);
+    const type = what === "sound" ? DUMP.askSound : DUMP.askGlobals, back = what === "sound" ? DUMP.sound : DUMP.globals;
+    const v = this.version ?? VERSION.stock;
+    const got = await new Promise<Uint8Array | null>((ok) => {
+      const t = setTimeout(() => (off(), ok(null)), 2500);
+      const off = s.port.listen((m) => dumpData(m, back) && (clearTimeout(t), off(), ok(m.slice())));
+      s.port.send(dumpRequest(type, v));
+    });
+    if (!got) this.fwFail(`No answer to the request for the ${what === "sound" ? "current sound" : "global settings"}. Is the unit running normally (not in update mode), with both cables in?`);
+    return got;
+  }
+
+  // ---- leaving
+
+  stop() {
+    this.abortSend?.abort();
+    this.keys?.releaseAll();
+    this.keys?.dispose();
+    this.poller?.stop();
+    for (const off of this.offs.splice(0)) off();
+    this.session?.close();
+    this.unit?.close();
+    this.unit?.sound?.close();
+    this.ports?.close();
+    this.unit = this.session = this.poller = this.keys = this.ports = null;
+    this.quietEnd = null;
+    this.mode = "none";
+    this.version = this.build = this.panel = null;
+    this.silentSince = null;
+    this.notes.clear();
+    this.tell();
+  }
+  async disconnect() {
+    this.notesOff();
+    await new Promise((r) => setTimeout(r, 150));
+    this.stop();
+  }
+  /** The tab is closing: held keys and notes let go at once. */
+  leaving() {
+    if (this.linked && !this.quietEnd) {
+      this.keys?.releaseAtOnce();
+      for (const n of this.notes) this.session?.port.send(noteOff(this.channel, n));
+      this.session?.port.send(allNotesOff(this.channel));
+    }
+    this.stop();
+  }
+  say(text: string) {
+    this.message = text;
+    this.tell();
+    setTimeout(() => this.message === text && ((this.message = ""), this.tell()), 6000);
+  }
+  private oops = (e: unknown) => {
+    if (e instanceof Refused) this.say(e.why);
+  };
+  /** For Report a bug and the log's Copy: no port names, no serial numbers. */
+  report(): Report {
+    return { repo: REPO, page: `astatdsp ${pageVersion()}`, firmware: this.firmwareWords() };
+  }
+  firmwareWords() {
+    if (this.mode === "none") return "no unit connected";
+    const who = this.mode === "demo" ? "demo unit" : "a real unit";
+    return `${who}, ${this.version ? versionWords(this.version) : "not answering"}`;
+  }
+}
+
+const QUIET = "the unit may be in update mode: the page sends nothing by itself until step 8";
+const request7 = () => knobless(OP.panel);
+function knobless(op: number) {
+  return Uint8Array.from([0xf0, 0x00, 0x20, 0x29, 0x01, 0x40, 0x7f, 0x08, op, 0, 0, 0, 0, 0, 0, 0xf7]);
+}
+export const pageVersion = () => (typeof __VERSION__ === "string" ? __VERSION__ : "dev");
+export function versionWords(v: [number, number] | null) {
+  if (!v) return "not answering";
+  const b = buildOf(v);
+  return b ? `${b.name} (monitor ${v.map((x) => x.toString(16).padStart(2, "0")).join(" ")})` : `a build this page doesn't know (${v.map((x) => x.toString(16)).join(" ")})`;
+}
+export function noMidi(s: MidiSupport): string {
+  if (s.ok) return "";
+  return s.reason === "safari" ? "Safari has no Web MIDI. Use Chrome or Edge, or try the demo unit." : s.reason === "insecure" ? "Web MIDI needs the page over https." : "This browser has no Web MIDI. Use Chrome or Edge, or try the demo unit.";
+}
+function readChannel() {
+  try {
+    const n = Number(globalThis.localStorage?.getItem("astatdsp:channel"));
+    return n >= 1 && n <= 16 ? n : 1;
+  } catch {
+    return 1;
+  }
+}
+
+/** Draw again when the model changes. */
+export function useModel(m: Model) {
+  const [, again] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => m.subscribe(() => again(0)), [m]);
+}
+export { NO_SELECTION, isDemoFile };
