@@ -49,8 +49,8 @@ export interface Made {
   backup?: boolean;
   /** whether the browser took the download (false: save it from the list) */
   saved: boolean;
-  /** a backup the owner said is theirs ("I have the backup file"), or saved from the list: a download the browser started
-   *  may still have been blocked or asked about, so only this lets a store go on */
+  /** a backup the owner said is theirs ("I have the backup file"): a download the browser started may still have been
+   *  blocked or asked about, so only this lets a store go on (D3: a save from the list doesn't) */
   kept?: boolean;
 }
 export type Ask = null | { kind: "slot"; sound: number; slot: number } | { kind: "bank"; from: number; to: number };
@@ -117,6 +117,7 @@ export class Sounds {
     if (m.mode === "none" || !m.session) return "Connect your unit or start the demo unit first.";
     const ph = m.session.status.phase;
     if (ph === "unplugged" || ph === "closed" || (m.mode === "unit" && m.ports?.link !== "open")) return "Choose the MIDI ports first (at the top of the page): both are needed, the unit answers on its MIDI OUT.";
+    if (m.realWait) return m.realWait;
     if (m.isQuiet) return "The page sends nothing while the unit may be in update mode (Firmware, steps 5 to 7).";
     if (this.busy) return "";
     return m.session.busy.why ?? "";
@@ -305,10 +306,14 @@ export class Sounds {
     this.made = f.backup ? [f, ...backups, ...saves.slice(0, 8)] : [...backups, f, ...saves.slice(0, 7)];
     this.m.tell();
   }
-  /** The owner saved `name` from the list: theirs, so a store waiting for it goes on. */
+  /** The owner saved `name` from the list: the browser took the file, so "I have the backup file" is offered for it. A store
+   *  waiting for it still waits for that button (D3): the click is not the owner's word that the file is theirs. */
   savedFile(name: string) {
     const f = this.made.find((x) => x.name === name);
-    if (f && !(f.saved && f.kept)) (f.saved = f.kept = true), this.m.tell();
+    if (!f || f.saved) return;
+    f.saved = true;
+    if (f.name === this.keepAsk) return this.tell({ result: keepWords(f.name, true) });
+    this.m.tell();
   }
   /** "I have the backup file": the owner says the backup a store waits for is in their downloads. */
   haveBackup() {
@@ -344,7 +349,8 @@ export class Sounds {
     return name;
   }
   /** Nothing is stored until the owner has the backup: they press "I have the backup file" (a download the browser started may
-   *  still be blocked, or wait on a question of the browser's), or save it from the list. "Save it again" offers it once more;
+   *  still be blocked, or wait on a question of the browser's), offered once the browser took the file (as it is made, by "Save
+   *  it again", or saved from the list: D3, the list alone never lets it go on). "Save it again" offers it once more;
    *  Stop leaves the unit as it was. The undo of a store must not live only in an open tab. */
   private async backupKept(name: string) {
     const f = this.made.find((x) => x.name === name);
@@ -498,7 +504,7 @@ export class Sounds {
    *  backup is. It goes when the store ends with the page still on the same unit. */
   private async marked<T>(what: Record<string, unknown>, fn: () => Promise<T>): Promise<T> {
     const s = this.m.session;
-    this.m.marks.begin(STORE_KEY, what);
+    this.m.marks.begin(STORE_KEY, { ...what, real: this.m.mode === "unit" });
     try {
       return await fn();
     } finally {
@@ -535,7 +541,7 @@ export class Sounds {
 function keepWords(name: string, saved: boolean) {
   return saved
     ? `Is the backup ${name} in your downloads? The browser may have blocked it or be asking about it. Press "I have the backup file" once it is there, or "Save it again": nothing is stored until then. Stop leaves the unit as it was.`
-    : `The browser did not save the backup ${name}. Save it from the list on this tab, or press "Save it again": the store goes on once it is saved. Stop leaves the unit as it was.`;
+    : `The browser did not save the backup ${name}. Save it from the list on this tab, or press "Save it again", then press "I have the backup file" once you have it: nothing is stored until then. Stop leaves the unit as it was.`;
 }
 /** Why a program can't be stored into (only 300 to 499), or "". */
 export function slotRefused(slot: number): string {

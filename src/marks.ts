@@ -1,5 +1,6 @@
 /** Marks of a job under way (a DSP load, a firmware send, a store), kept in this browser's local storage so that a job cut off
- *  by a closed or reloaded tab, or by another unit started, is said at the next visit.
+ *  by a closed or reloaded tab, or by another unit started, is said at the next visit. Without Web Locks, the tab driving the
+ *  unit has a mark too (driver.ts).
  *
  *  Every tab of the page shares the storage, so each mark carries the id of the tab that wrote it and a heartbeat (`at`),
  *  refreshed every BEAT_MS while the job runs. Another tab's mark with a fresh heartbeat is a job still running there ("another
@@ -10,9 +11,6 @@ export const STALE_MS = 10_000;
 export const DSP_KEY = "astatdsp:dsp-job";
 export const FW_KEY = "astatdsp:fw-send";
 export const STORE_KEY = "astatdsp:store";
-/** the update-mode quiet before a send (steps 5 and 6, a real unit): a reload, another tab, or the unit connected again comes
- *  back quiet at that step */
-export const QUIET_KEY = "astatdsp:fw-quiet";
 export const BEAT_MS = 2_000;
 
 export interface Mark {

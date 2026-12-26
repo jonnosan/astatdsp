@@ -243,7 +243,7 @@ function Asking({ m }: { m: Model }) {
         <p><b>Store into program {a.slot}?</b> This writes the unit's memory. The sound stored as program {a.slot} now is overwritten, and the unit keeps no names,
           so the page can't say which sound that is.</p>
         <p id="backup-first">First the page reads program {a.slot} and saves it to a file (a-station-{a.slot}-before-, then the date and time). That file is the only copy of what was there: keep it.
-          Nothing is stored until you press "I have the backup file" (or save it from the list): a browser may block a download, or ask about it, without the page knowing.</p>
+          Nothing is stored until you press "I have the backup file" (a save from the list below offers it too): a browser may block a download, or ask about it, without the page knowing.</p>
         <p class="row"><button class="btn main" id="store-go" onClick={() => void s.storeSlot()}>Store into {a.slot}</button><button class="btn" id="store-cancel" onClick={() => s.dismiss()}>Cancel</button></p>
         <p class="dim small">Afterwards the page reads program {a.slot} back and compares it with the file.</p>
       </div>
@@ -252,7 +252,7 @@ function Asking({ m }: { m: Model }) {
   return (
     <div class="card warnbox" id="store-confirm" role="dialog" aria-modal="false" aria-label={`Store into bank ${a.to}`} tabIndex={-1} ref={box} onKeyDown={keys}>
       <p><b>Store bank {a.from} of the file into bank {a.to} ({a.to}00 to {a.to}99)?</b> This writes the unit's memory: all 100 programs of bank {a.to} are overwritten.</p>
-      <p id="backup-first">First the page reads all 100 and saves them to a file (a-station-bank-{a.to}-before-, then the date and time; the only copy of what was there: keep it). Nothing is stored until you press "I have the backup file" (or save it from the list). Then it stores each program and reads it back. About {m.mode === "demo" ? "two seconds on the demo unit" : "a minute"}; leave the tab open and the unit on. Stop leaves the programs already stored as the file's and the rest as they were.</p>
+      <p id="backup-first">First the page reads all 100 and saves them to a file (a-station-bank-{a.to}-before-, then the date and time; the only copy of what was there: keep it). Nothing is stored until you press "I have the backup file" (a save from the list below offers it too). Then it stores each program and reads it back. About {m.mode === "demo" ? "two seconds on the demo unit" : "a minute"}; leave the tab open and the unit on. Stop leaves the programs already stored as the file's and the rest as they were.</p>
       <p class="row"><button class="btn main" id="store-go" onClick={() => void s.storeBank()}>Back up bank {a.to}, then store</button><button class="btn" id="store-cancel" onClick={() => s.dismiss()}>Cancel</button></p>
     </div>
   );

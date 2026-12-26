@@ -216,6 +216,7 @@ async function unitAtSend() {
   m.fw = { ...m.fw, step: "send", file: { name: "x.syx", syx: demoFile(), sha: "", chosenSha: "", messages: 145, stock: false, demo: false, version: [0x18, 0x05] } };
   m.ports = ports;
   m.mode = "unit";
+  expect(await m.driver.take()).toBe(true); // D1: this tab drives the unit
   (m as unknown as { link(p: Port): void }).link(ports.port);
   return { m, midi, ports };
 }
@@ -265,42 +266,20 @@ describe("3: a send whose port goes part-way", () => {
   }, 30000);
 });
 
-describe("4: a second tab while another runs a job", () => {
-  it("asks the unit nothing until the other tab's job has ended", async () => {
-    vi.stubGlobal("navigator", { userAgent: "test" }); // no Web Locks: only the job's mark tells the second tab
+describe("4: a second tab while another runs a job (D1: the demo unit runs in any tab)", () => {
+  it("a second tab's demo unit runs while the first tab's runs a job: it opens no port, takes no lock", async () => {
+    vi.stubGlobal("navigator", { userAgent: "test" }); // no Web Locks
     const a = await linkedDemo();
     const load = a.loadBrass1();
     await until(() => a.dsp.done > 0);
     const b = model();
     const out = outgoing(b);
     b.startDemo();
-    expect(b.waitsForTab).toBe(true);
-    let during = 0;
-    void load.then(() => (during = out.length));
+    expect(b.driver.held).toBe(false);
+    await until(() => out.length > 0, 4000); // its own demo unit, read at once
     await load;
-    expect(during).toBe(0); // nothing while the load ran in tab a
-    await until(() => out.length > 0, 4000);
-    expect(b.waitsForTab).toBe(false);
+    expect(a.dsp.result).toMatch(/brass1 runs/);
   }, 30000);
-  it("polls only once it has the unit's lock", async () => {
-    let grant: (() => void) | null = null;
-    const locks = {
-      request: (_n: string, o: { ifAvailable?: boolean }, fn: (l: unknown) => Promise<unknown>) => {
-        if (o.ifAvailable) return fn(null); // another tab has it
-        grant = () => void fn({});
-        return new Promise(() => undefined);
-      },
-    };
-    vi.stubGlobal("navigator", { userAgent: "test", locks });
-    const b = model();
-    const out = outgoing(b);
-    b.startDemo();
-    await sleep(1200);
-    expect(out).toEqual([]);
-    expect(grant).not.toBe(null);
-    grant!();
-    await until(() => out.length > 0, 3000);
-  }, 10000);
   it("kit: holdUnit says when the lock is this tab's, and at once without locks", () => {
     const told: string[] = [];
     const busy = new Session(answering().port, PING).busy;

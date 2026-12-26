@@ -125,7 +125,7 @@ def firmware_walk(v):
     v.shot("fw-file")
     v.click("#fw-next")
     check("update mode step, page quiet", v.wait_text("#quiet", "sends nothing"))
-    check("update mode before a send: steps 1 to 4 and Going back refused, and why", all(v.p.locator(f"nav.steps #fw-{s}").first.is_disabled() for s in ["for-me", "risks", "backup", "file", "back"]) and v.wait_text("#fw-steps-why", "wait while the unit may be in update mode", 1))
+    check("update mode before a send: steps 1 to 4 and Going back refused, and why", all(v.p.locator(f"nav.steps #fw-{s}").first.is_disabled() for s in ["for-me", "risks", "backup", "file", "back"]) and v.wait_text("#fw-steps-why", "steps 1 to 4 and Going back wait", 1))
     check("update mode before a send: the way out is the owner's word, at step 5", v.p.locator("#fw-not-update-mode").count() == 1)
     sent = v.p.evaluate("window.__sent = 0")
     # first try: forget AUDITION, then a lost block
@@ -374,11 +374,14 @@ def extra_walk(v):
 
 
 def quiet_walk(v):
-    """The update-mode quiet before a send (R14 review 4): from a fresh page, update mode on the demo unit; the file made at
-    step 6 with the page still quiet; a new unit asked for says the wait goes on; out only by "It isn't in update mode"."""
+    """The update-mode quiet (R14 review 5): the demo unit's own, out by "It isn't in update mode"; then your unit's record (D2),
+    set at step 5 with nothing connected, kept through a reload and the demo unit, the steps outside 5 to 8 refused with the two
+    ways out; and one tab drives (D1): with another tab holding the driver lock, Your unit opens no port, says so, and "Use this
+    tab instead" shows the other tab's refusal."""
     v.tab("Firmware")
+    v.click("nav.steps #fw-backup")
+    v.p.locator("#step-backup a:has-text('demo unit')").first.click()
     v.click("nav.steps #fw-mode")
-    v.p.locator("#step-mode a:has-text('demo unit')").first.click()
     check("quiet: the demo unit at update mode, the page quiet", v.wait_text("#quiet", "sends nothing", 3))
     v.click("nav.steps #fw-send")
     check("quiet: no file yet, made at step 6", v.wait_text("#send-make", "the page stays quiet meanwhile", 2) and v.p.locator("#send-make #demo-file").count() == 1)
@@ -387,12 +390,43 @@ def quiet_walk(v):
     v.tab("Start")
     if v.p.locator("#mine").count():
         v.click("#mine")
-        check("quiet: a new unit asked for says the wait goes on", v.wait_text("#switch-text", "The wait itself goes on", 2) and v.wait_text("#switch-text", "isn't in update mode", 1))
+        check("quiet: a new unit asked for says the demo's update mode ends with it", v.wait_text("#switch-text", "the demo unit's own update mode", 2))
         v.click("#switch-cancel")
     v.tab("Firmware")
     v.click("nav.steps #fw-mode")
     v.click("#fw-not-update-mode")
     check("quiet: It isn't in update mode ends it, steps from the start", v.wait_text("#step-for-me", "Is this for me", 2) and v.p.locator("#quiet").count() == 0)
+    # your unit's record: step 5 with nothing connected
+    v.click("#disconnect")
+    time.sleep(0.3)
+    v.click("nav.steps #fw-mode")
+    check("record: step 5 with nothing connected keeps the steps, with the two ways out", v.wait_text("#fw-steps-why", "Two ways out", 2) and v.p.locator("nav.steps #fw-for-me").first.is_disabled() and v.p.locator("#fw-not-update-mode-how").count() == 1)
+    v.p.reload()
+    check("record: a reload comes back at step 5", v.wait_text("#step-mode", "Update mode", 3) and v.p.locator("nav.steps #fw-file").first.is_disabled())
+    v.click("#hdr-demo")
+    check("record: the demo unit started at step 5 has its own quiet", v.wait_text("#quiet", "sends nothing", 3))
+    check("record: its way out is the demo's only", v.wait_text("#step-mode", "the demo unit's only", 2))
+    v.click("#fw-not-update-mode")
+    check("record: the demo answers, your unit's steps stay", v.wait_text("#status", "3.0.05", 5) and v.p.locator("nav.steps #fw-for-me").first.is_disabled())
+    v.shot("fw-record")
+    v.click("#disconnect")
+    time.sleep(0.3)
+    # one tab drives: another tab holds the lock, and refuses to let go
+    other = v.ctx.new_page()
+    other.goto(SITE)
+    other.evaluate("""() => new Promise((held) => {
+      navigator.locks.request('astatdsp:driver', () => (held(), new Promise(() => {})));
+      const c = new BroadcastChannel('astatdsp:driver');
+      c.onmessage = (e) => e.data && e.data.kind === 'let-go?' && c.postMessage({ kind: 'refused', to: e.data.from, why: 'a test job runs there.' });
+      window.__keep = c;
+    })""")
+    v.click("#hdr-connect")
+    check("D1: another tab drives the unit: said, with Use this tab instead", v.wait_text("#other-tab", "This page is open in another tab: use that one", 3) and v.p.locator("#use-this-tab").count() == 1)
+    v.click("#use-this-tab")
+    check("D1: the other tab's refusal is said", v.wait_text("#other-tab-why", "a test job runs there", 6))
+    check("D1: no MIDI asked for in this tab", v.p.evaluate("window.midiAsked") == 0)
+    v.shot("other-tab")
+    other.close()
 
 
 def z_plays(v):
@@ -468,7 +502,7 @@ def help_walk(v):
         check(f"help: {what}", v.wait_text(".help", what, 1))
     check("help: Novation's downloads linked", v.p.locator(".help a[href*='downloads.focusrite.com/novation']").count() > 0)
     check("help: our firmware folder linked", v.p.locator(".help a[href$='/tree/main/firmware']").count() > 0)
-    check("help: storage keys listed", v.wait_text(".help", "astatdsp:channel", 1) and v.wait_text(".help", "astatdsp:dsp-job", 1) and v.wait_text(".help", "astatdsp:store", 1) and v.wait_text(".help", "astatdsp:fw-quiet", 1))
+    check("help: storage keys listed", v.wait_text(".help", "astatdsp:channel", 1) and v.wait_text(".help", "astatdsp:dsp-job", 1) and v.wait_text(".help", "astatdsp:store", 1) and v.wait_text(".help", "astatdsp:unit-state", 1) and v.wait_text(".help", "astatdsp:driver", 1) and v.wait_text(".help", "Web Lock", 1))
     check("help: Sounds rows in the tried table", v.wait_text("#tried", "Storing a sound or a bank", 1))
     check("help: the mode key is SELECT (mode)", v.wait_text(".help", "SELECT (mode) until the UTILITY light", 1) and "MODE SELECT" not in v.text(".help"))
 

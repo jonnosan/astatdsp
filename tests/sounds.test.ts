@@ -427,8 +427,11 @@ describe("backups before a store", () => {
       await until(() => /The browser did not save the backup/.test(s.result));
       const pending = s.made.find((f) => f.backup && !f.saved)!;
       await new Promise((r) => setTimeout(r, 300));
-      expect(s.result).toMatch(/store goes on once it is saved/);
-      s.savedFile(pending.name);
+      expect(s.result).toMatch(/nothing is stored until then/);
+      s.savedFile(pending.name); // saved from the list: offered, and still waiting for the owner's word (D3)
+      await new Promise((r) => setTimeout(r, 300));
+      expect(s.keepAsk).toBe(pending.name);
+      s.haveBackup();
       await going;
       expect(s.error).toBe("");
       expect(s.result).toMatch(/Stored as program 345/);

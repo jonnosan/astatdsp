@@ -175,9 +175,11 @@ describe("a job cut off by the tab going (Q11, Q12)", () => {
     n.cancelSend();
     await s2;
     expect(n.fw.result).toBe("stopped");
-    // the unit may still be in update mode: the wait stays in the mark (not a send that broke off) until Ask the unit
-    expect(JSON.parse(store.get("astatdsp:fw-send")!)[n.marks.tab]).toMatchObject({ wait: "send", sent: true });
+    // the send's mark goes with the send (not one that broke off); the demo unit's wait is its own, in this tab (D2)
+    expect(store.has("astatdsp:fw-send")).toBe(false);
+    expect(store.has("astatdsp:unit-state")).toBe(false);
     expect(n.fwBrokeOff).toBe(false);
+    expect(n.isQuiet).toBe(true);
     n.fwGo("restart");
     n.backOn();
     await n.check();
@@ -187,27 +189,41 @@ describe("a job cut off by the tab going (Q11, Q12)", () => {
 });
 
 describe("the firmware guide's update-mode wait (Q3)", () => {
-  it("doesn't keep a fresh demo unit quiet when it is started outside the Firmware tab", async () => {
+  it("doesn't keep a fresh demo unit quiet when it is started outside the Firmware tab; your unit's record stays (D2)", async () => {
     const m = model();
     m.go("Firmware");
-    m.fwGo("mode"); // reading the guide, no unit
+    m.fwGo("mode"); // reading the guide, no unit: your unit may be in update mode now
+    expect(m.unitRecord).toMatchObject({ phase: "update-mode", step: "mode" });
     m.go("Start");
     m.startDemo();
     expect(m.isQuiet).toBe(false);
-    expect(m.fw.step).toBe("for-me");
+    expect(m.fw.step).toBe("mode"); // the steps stay where your unit may be
     await until(() => m.linked);
     expect(m.cantSend).toBe("");
+    expect(m.unitRecord).not.toBe(null);
   });
-  it("stays quiet when the demo is started from the firmware steps, until the owner says it isn't in update mode", async () => {
+  it("stays quiet when the demo is started from the firmware steps, until the owner says it isn't in update mode: the demo's quiet only", async () => {
     const m = model();
     m.go("Firmware");
     m.fwGo("mode");
     m.startDemo("stock");
     expect(m.isQuiet).toBe(true);
     expect(m.cantSend).toMatch(/update mode/);
-    m.notInUpdateMode();
+    expect(m.notInUpdateMode()).toBe(true);
     expect(m.isQuiet).toBe(false);
-    expect(m.fw.step).toBe("for-me");
+    expect(m.fw.step).toBe("mode"); // your unit's record keeps steps 5 to 8
+    expect(m.unitRecord).not.toBe(null);
+    // the demo alone, no record: the steps go back to the start
+    m.stop();
+    store.clear();
+    const n = model();
+    n.go("Firmware");
+    n.startDemo("stock");
+    n.fwGo("mode");
+    expect(n.isQuiet).toBe(true);
+    expect(n.unitRecord).toBe(null);
+    expect(n.notInUpdateMode()).toBe(true);
+    expect([n.isQuiet, n.fw.step]).toEqual([false, "for-me"]);
   });
 });
 

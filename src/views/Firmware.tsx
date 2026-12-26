@@ -41,7 +41,7 @@ export function FirmwareView({ m }: { m: Model }) {
       <nav class="steps" aria-label="Steps">
         {FW_STEPS.map(([s, t]) => <button key={s} id={`fw-${s}`} class={s === step ? "on" : ""} aria-current={s === step ? "step" : undefined} disabled={m.fwStepRefused(s)} title={m.fwStepWhy(s) || undefined} onClick={() => m.fwGo(s)}>{t}</button>)}
       </nav>
-      {m.quietBeforeSend && <p class="dim" id="fw-steps-why">Steps 1 to 4 and Going back wait while the unit may be in update mode. If it isn't, say so at step 5; the file can be made at step 6.{m.quietCarried ? " The page came back here because it was at update mode when it was last open, or another tab of it is." : ""}</p>}
+      {m.stepsWhy && <p class="dim" id="fw-steps-why">{m.stepsWhy}{m.unitRecord && m.mode !== "unit" ? " The page keeps this for your unit whatever is connected, also after a reload or in another tab of it; asking the demo unit doesn't end it." : ""}</p>}
       {m.isQuiet && <p class="note" id="quiet">While the unit may be in update mode the page sends nothing by itself, not even its regular check: only the file, when you press Send, and a single question when you press Check in step 8.</p>}
       <div class="card fwstep" id={`step-${step}`} tabIndex={-1}><Step m={m} step={step} /></div>
       {m.fw.error && <p class="bad" role="alert" id="fw-error">{m.fw.error}</p>}
@@ -185,7 +185,9 @@ function Mode({ m }: { m: Model }) {
       </ol>
       <Ports m={m} />
       <p class="dim">The unit says nothing in update mode, so the page can't check it is there: the display is the check. From now on the page sends nothing by itself.</p>
-      {m.canLeaveUpdateMode && m.quietBeforeSend && <p><button class="btn small" id="fw-not-update-mode" onClick={() => m.notInUpdateMode()}>It isn't in update mode: use it normally</button> <span class="dim">(the steps go back to the start, and the page asks the unit again)</span></p>}
+      {m.canLeaveUpdateMode && <p><button class="btn small" id="fw-not-update-mode" onClick={() => m.notInUpdateMode()}>It isn't in update mode: use it normally</button> <span class="dim">{m.mode === "demo" && m.unitRecord ? "(the demo unit's only: your own unit's wait goes on until you say so with it connected)" : "(the steps go back to the start, and the page asks the unit again)"}</span></p>}
+      {m.unitRecord && m.mode !== "unit" && !m.fw.afterSend && <p class="dim" id="fw-not-update-mode-how">If your unit isn't in update mode, connect it here (Choose the MIDI ports), then say so with the button that appears here: the page sends it nothing until then.</p>}
+      {m.unitRecord && !m.unitState.saved && <p class="warn" id="fw-unsaved">This browser doesn't let the page keep anything, so a reload, or closing this tab, forgets that your unit may be in update mode: keep this tab open until the update is done (step 8's Ask the unit) or you have said it isn't in update mode.</p>}
     </>
   );
 }
@@ -258,6 +260,7 @@ function Check({ m }: { m: Model }) {
       <p><button class="btn main" id="ask-unit" disabled={m.fw.busy === "asking" || !m.session || !!m.running} title={m.running ? `Not now: ${m.running}` : undefined} onClick={() => void m.check()}>Ask the unit</button>
         {m.running && <span class="dim" id="ask-why"> Not now: {m.running}. Ask the unit once it has ended.</span>}</p>
       {m.fw.busy === "asking" && <p role="status">Asking…</p>}
+      {m.mode === "demo" && m.unitRecord && <p class="dim" id="ask-demo-only">This asks the demo unit only: your own unit's wait goes on until you ask it, with it connected.</p>}
       {r && back ? (r === "stock 11 02" ? (
         <p class="ok" id="fw-result"><b>Back on Novation's OS 2.1.02.</b> The page's own questions go unanswered, as they should, and Novation's globals request answers with version 11 02. The unit shows <b>21</b> when it starts.</p>
       ) : r.startsWith("stock ") ? (

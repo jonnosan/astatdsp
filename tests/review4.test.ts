@@ -7,8 +7,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MidiPorts, type MidiAccessLike, type MidiInputLike, type MidiOutputLike } from "../kit/src/core/midi.js";
 import { ping } from "../src/device.js";
-import { QUIET_KEY } from "../src/marks.js";
-import { LEAVE_QUIET_WHY, Model } from "../src/model.js";
+import { UNIT_KEY } from "../src/driver.js";
+import { LEAVE_QUIET_WHY, Model, REAL_QUIET } from "../src/model.js";
 
 const until = async (ok: () => boolean, ms = 8000) => {
   const end = Date.now() + ms;
@@ -103,7 +103,7 @@ describe("1: the update-mode quiet before a send ends only by the owner's word (
     expect(m.notInUpdateMode()).toBe(true);
     expect(m.isQuiet).toBe(false);
     expect(m.fw.step).toBe("for-me");
-    expect(store.has(QUIET_KEY)).toBe(false);
+    expect(store.has(UNIT_KEY)).toBe(false);
     await until(() => sent.length > 0, 3000);
     expect(sent.map(hex)[0]).toBe(PING); // the owner's word: then the ping
   }, 20000);
@@ -114,13 +114,13 @@ describe("1: the update-mode quiet before a send ends only by the owner's word (
     m.go("Start");
     expect(m.startDemo("3.0.05")).toBe(false); // asked first
     expect(m.waiting).toBe(true);
-    expect(m.demoResetsSteps).toBe(false); // so the question's "the wait itself goes on" is true
+    expect(m.unitRecord).toMatchObject({ phase: "update-mode" }); // so the question's "the wait itself goes on" is true
     m.switchAsk!.go(m.switchAsk!.job);
     expect(m.mode).toBe("demo");
-    expect(m.fw.step).toBe("send");
-    expect(m.isQuiet).toBe(true);
-    expect(await m.connect()).toBe(false); // "Connect it instead": asked again, the wait named
-    m.switchAsk!.go(m.switchAsk!.job);
+    expect(m.fw.step).toBe("send"); // your unit's record keeps the steps
+    expect(m.isQuiet).toBe(false); // a fresh demo unit started from Start is not in update mode
+    expect(m.unitRecord).not.toBe(null);
+    expect(await m.connect()).toBe(true); // "Connect it instead"
     await until(() => m.mode === "unit");
     expect(m.isQuiet).toBe(true);
     await sleep(1500);
@@ -134,7 +134,7 @@ describe("1: the update-mode quiet before a send ends only by the owner's word (
     expect(m.isQuiet).toBe(true);
     m.go("Start");
     expect(m.startDemo("3.0.05")).toBe(false);
-    expect(m.demoResetsSteps).toBe(true);
+    expect(m.unitRecord).toBe(null); // the demo unit's own: it ends with it
     m.switchAsk!.go(m.switchAsk!.job);
     expect(m.fw.step).toBe("for-me");
     expect(m.isQuiet).toBe(false);
@@ -147,7 +147,7 @@ describe("1: the update-mode quiet before a send ends only by the owner's word (
     const b = model(); // the reloaded page
     expect(b.fw.step).toBe("send");
     expect(b.tab).toBe("Firmware");
-    expect(b.quietBeforeSend).toBe(true);
+    expect(b.stepsWhy).toBe(LEAVE_QUIET_WHY);
     expect(b.fwGo("file")).toBe(false);
     await b.connect();
     expect(b.isQuiet).toBe(true);
@@ -164,7 +164,7 @@ describe("1: the update-mode quiet before a send ends only by the owner's word (
     const n = sent.length;
     const b = model();
     expect(b.fw.step).toBe("mode");
-    await b.connect();
+    expect(await b.connect()).toBe(false); // D1: the first tab drives the unit
     await sleep(1200);
     expect(sent.slice(n).map(hex)).toEqual([]);
   }, 20000);
@@ -174,13 +174,13 @@ describe("1: the update-mode quiet before a send ends only by the owner's word (
     await b.connect(); // pings: nothing answers
     await sleep(300);
     const a = model();
-    await a.connect();
+    expect(await a.connect()).toBe(false); // D1: b drives the unit
     a.go("Firmware");
     a.fwGo("mode");
     await sleep(1200); // a read under way when it began ends
     const n = sent.length;
     await sleep(2500);
-    expect(b.quietElsewhere).toBe(true);
+    expect(b.realWait).toBe(REAL_QUIET);
     expect(sent.slice(n).map(hex)).toEqual([]);
   }, 20000);
   it("Disconnect, the demo unit from the header, then Your unit: nothing to the unit at SE nd", async () => {
@@ -192,7 +192,7 @@ describe("1: the update-mode quiet before a send ends only by the owner's word (
     expect(m.fwGo("for-me")).toBe(false); // Start's "Show me how": the steps aren't put back meanwhile
     m.startDemo("3.0.05"); // the header's Demo unit (nothing connected, so nothing asked)
     expect(m.fw.step).toBe("send");
-    expect(m.isQuiet).toBe(true);
+    expect(m.unitRecord).not.toBe(null); // your unit's record stays (a fresh demo unit, outside the Firmware tab, is not quiet)
     await m.connect();
     await sleep(1500);
     expect(sent.map(hex)).toEqual([]);

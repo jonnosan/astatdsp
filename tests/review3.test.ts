@@ -9,6 +9,7 @@ import { guardJobs } from "../kit/src/core/guards.js";
 import { MidiPorts, type MidiAccessLike, type MidiInputLike, type MidiOutputLike } from "../kit/src/core/midi.js";
 import type { Port } from "../kit/src/core/port.js";
 import { Session } from "../kit/src/core/session.js";
+import { UNIT_KEY } from "../src/driver.js";
 import { FW_KEY } from "../src/marks.js";
 import { Model } from "../src/model.js";
 import { ownerKeepsBackups } from "./owner.js";
@@ -91,7 +92,7 @@ describe("1: the wait after a firmware send (P4, P8)", () => {
     await inTheWait(a);
     await sleep(300);
     const n = sent.length;
-    expect(JSON.parse(store.get(FW_KEY)!)[a.marks.tab]).toMatchObject({ wait: "send" });
+    expect(JSON.parse(store.get(UNIT_KEY)!)).toMatchObject({ phase: "after-send", step: "restart" }); // D2: the unit's record
     a.leaving(); // pagehide
     const b = model(); // the reloaded page
     expect(b.fw.step).toBe("restart");
@@ -102,21 +103,23 @@ describe("1: the wait after a firmware send (P4, P8)", () => {
     expect(b.isQuiet).toBe(true);
     await sleep(1500);
     expect(sent.slice(n).map(hex)).toEqual([]);
-    // It is back on, then Ask the unit: the one ping, and the wait's mark goes
+    // It is back on, then Ask the unit: the one ping, and the record goes
     expect(b.backOn()).toBe(true);
     void b.check();
     await sleep(50);
     expect(sent.slice(n).map(hex)).toEqual([PING]);
+    expect(store.has(UNIT_KEY)).toBe(false);
     expect(store.has(FW_KEY)).toBe(false);
     expect(model().fw.step).toBe("for-me");
   }, 20000);
-  it("a second tab opened during it comes back quiet at step 7 too", async () => {
+  it("a second tab opened during it comes back at step 7 too, and opens no port while the first drives the unit (D1)", async () => {
     const sent = withMidi();
     const a = model();
     await inTheWait(a);
     const b = model();
     expect(b.fw.step).toBe("restart");
-    await b.connect();
+    expect(await b.connect()).toBe(false);
+    expect([b.mode, b.ports, b.driver.blocked]).toEqual(["none", null, true]);
     const n = sent.length;
     await sleep(1500);
     expect(sent.length).toBe(n);
@@ -127,7 +130,6 @@ describe("1: the wait after a firmware send (P4, P8)", () => {
     a.startDemo();
     await until(() => a.linked);
     a.fw = { ...a.fw, step: "send", afterSend: "send" };
-    (a as unknown as { waitDemo: boolean }).waitDemo = true;
     a.fwGo("restart");
     a.leaving();
     const b = model();
@@ -148,7 +150,8 @@ describe("1: the wait after a firmware send (P4, P8)", () => {
     m.switchAsk!.go(m.switchAsk!.job);
     expect(m.mode).toBe("demo");
     expect(m.fw.afterSend).toBe("send"); // never dropped for a real unit's wait
-    expect(m.isQuiet).toBe(true);
+    expect(m.unitRecord).toMatchObject({ phase: "after-send" }); // D2: the record is your unit's
+    expect(m.isQuiet).toBe(false); // the demo unit, fresh and started from Start, runs as usual
     await m.connect({ force: true });
     await sleep(1500);
     expect(sent.slice(n).map(hex)).toEqual([]);
@@ -429,14 +432,21 @@ describe("7: a store waits for the owner's word that the backup is theirs", () =
     expect(m.sounds.result).toMatch(/Stored as program 312/);
     expect(m.unit!.memory.has(312)).toBe(true);
   }, 20000);
-  it("goes on when the backup is saved from the list, and Stop leaves the unit as it was", async () => {
+  it("waits for \"I have the backup file\" after a save from the list too (D3), and Stop leaves the unit as it was", async () => {
     keeper.mockRestore();
     const m = await linkedDemo();
+    vi.spyOn(Model.prototype, "download").mockReturnValue(false); // the browser didn't take it as it was made
     await m.sounds.readCurrent();
     m.sounds.askShown(312);
     let job = m.sounds.storeSlot();
     await until(() => !!m.sounds.keepAsk);
-    m.sounds.savedFile(m.sounds.keepAsk!);
+    expect(m.sounds.keepSaved).toBe(false);
+    m.sounds.savedFile(m.sounds.keepAsk!); // saved from the list: the browser took it
+    expect(m.sounds.keepSaved).toBe(true); // the button is offered now
+    await sleep(600);
+    expect(m.unit!.memory.has(312)).toBe(false); // but nothing is stored until it is pressed
+    expect(m.sounds.result).toMatch(/I have the backup file/);
+    m.sounds.haveBackup();
     await job;
     expect(m.sounds.result).toMatch(/Stored as program 312/);
     m.sounds.askShown(313);
