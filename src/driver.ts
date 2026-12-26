@@ -54,6 +54,17 @@ export class UnitState {
       this.saved = false;
     }
   }
+  /** Whether the storage keeps a record now (shared by the tabs). */
+  writable(): boolean {
+    try {
+      localStorage.setItem(UNIT_KEY + ":probe", "1");
+      const ok = localStorage.getItem(UNIT_KEY + ":probe") === "1";
+      localStorage.removeItem(UNIT_KEY + ":probe");
+      return ok;
+    } catch {
+      return false;
+    }
+  }
   /** Only by the owner's word, with the real unit connected in the driving tab (model.ts). */
   clear() {
     this.memory = null;

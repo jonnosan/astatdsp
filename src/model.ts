@@ -210,6 +210,8 @@ export class Model {
   private quietJob = false;
   /** the demo unit's own update-mode quiet, in this tab's memory only (a fresh demo unit is not in update mode) */
   private demoQuiet = false;
+  /** a Connect under way (from taking the lock to opening the ports): another tab may not take the unit over meanwhile */
+  private connecting = false;
   /** this tab's last firmware send: "part" once one stopped part-way (the unit wrote nothing: update mode again) */
   private lastSend: "none" | "running" | "whole" | "part" = "none";
   private syncing = false;
@@ -276,6 +278,7 @@ export class Model {
   }
   /** Why this tab won't let another tab take the unit over now (D1), or "". */
   get keepWhy(): string {
+    if (this.connecting) return "That tab is connecting your unit just now: try again in a moment.";
     const job = this.running || this.fw.busy;
     if (job) return `That tab is running a job on the unit (${job}): use it until the job has ended.`;
     const r = this.unitState.get();
@@ -285,6 +288,7 @@ export class Model {
   }
   /** Another tab took the unit over: this one lets go of it. */
   private letGo() {
+    this.notesOff(); // the notes and keys this tab holds are let go on the unit first (nothing runs: keepWhy)
     this.stop();
     this.say("Another tab of this page took your unit over: this tab sends it nothing now.");
   }
@@ -447,11 +451,20 @@ export class Model {
     // D1: another tab of the page drives the unit: no port here ("Use this tab instead")
     if (!(await this.driver.take())) return false;
     let access;
+    this.connecting = true;
     try {
       access = await requestMidi();
     } catch {
       if (this.mode !== "unit") this.driver.release();
       this.message = "The browser did not allow MIDI. Allow it for this page (the icon by the address) and try again.";
+      this.tell();
+      return false;
+    } finally {
+      this.connecting = false;
+    }
+    // D1: the lock must still be this tab's once the browser has answered, or no port is opened here
+    if (!this.driver.held) {
+      this.message = "Another tab of this page has your unit now: this tab opens no MIDI port.";
       this.tell();
       return false;
     }
@@ -845,6 +858,8 @@ export class Model {
     // before a send: the demo unit may be at SE nd, where anything but the file spoils the update. Out only by the owner's word
     if (!after && !this.quietFor(step) && this.isQuiet) return LEAVE_DEMO_WHY;
     if (this.quietFor(step) && !this.isQuiet && !rec) {
+      // D2: with the storage refusing, a record set here would never reach the tab that has your unit
+      if (this.mode !== "demo" && this.driver.blocked && !this.unitState.writable()) return "Not from this tab: this browser won't keep the page's notes, so the tab that has your unit would not know it is in update mode. Begin update mode in that tab.";
       const job = this.running;
       if (job) return `Not now: ${job}. Update mode waits until it has ended.`;
       const other = this.mode === "demo" ? "" : this.realJobElsewhere;
