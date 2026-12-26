@@ -19,6 +19,7 @@ function nextWhy(m: Model): string {
   const f = m.fw.file, step = m.fw.step;
   if (step === "file" && (!f || f.stock || f.demo !== (m.mode === "demo"))) return m.mode === "demo" ? "Next once the file is made: press \"Use the demo unit's made-up file\" above." : "Next once the file is made: choose astat2102.syx above.";
   if (step === "send" && m.fw.result !== "sent") return m.fw.busy === "sending" ? "Next once the send has ended." : "Next once the whole file is sent: press Send it above.";
+  if (step === "restart" && m.fw.afterSend === "send") return "Once the unit has restarted, press \"It is back on\" above.";
   return "";
 }
 
@@ -51,7 +52,7 @@ export function FirmwareView({ m }: { m: Model }) {
 
 function Ports({ m }: { m: Model }) {
   if (m.mode === "demo") return <p class="dim">The demo unit is connected. Its buttons (power, SELECT (mode), AUDITION) are in the demo box at the top.</p>;
-  if (m.ports) return <PortPicker ports={m.ports} />;
+  if (m.ports) return <PortPicker ports={m.ports} locked={m.portsLocked} />;
   return <p><button class="btn" id="fw-connect" onClick={() => void m.connect()}>Choose the MIDI ports…</button> <span class="dim">or try every step first on the <a href="#" onClick={(e) => (e.preventDefault(), m.startDemo("stock", { then: () => m.fwGo(m.fw.step) }))}>demo unit, as a stock unit</a>.</span></p>;
 }
 
@@ -228,7 +229,7 @@ function Restart({ m }: { m: Model }) {
         <li>If it shows <b>PA ER</b> or <b>CS ER</b> instead, a message went missing or was damaged on the way, and <b>nothing was written</b>: switch it off and go back to step 5.</li>
         <li>After <b>tn oF</b>: switch it off, and on again normally (no key held). It shows <b>{m.fw.file?.stock ? "21" : "30"}</b> for a moment, then its program number.</li>
       </ol>
-      <p><button class="btn main" id="fw-back-on" onClick={() => m.fwGo("check")}>It is back on</button></p>
+      <p><button class="btn main" id="fw-back-on" disabled={!!m.fw.busy} onClick={() => m.backOn()}>It is back on</button></p>
     </>
   );
 }

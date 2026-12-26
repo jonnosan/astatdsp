@@ -60,7 +60,7 @@ svg.face .print{pointer-events:none;font-family:system-ui,sans-serif}
 .control .ring{display:none}.control:focus-visible .ring{display:inline}
 .knob.unread>circle{opacity:.6}.control.ignored{opacity:.4}
 .key .cap{fill:#b9bcc0;stroke:#7d8085;stroke-width:2}.key.down .cap{fill:#8f949b}.key:active .cap{fill:#9ea2a8}
-.switch.off{cursor:not-allowed}.switch.off .slot{opacity:.6}
+.switch.off{cursor:not-allowed}.switch.off .slot{opacity:.6}.key.off{cursor:not-allowed}.key.off .cap{opacity:.6}
 .glow{filter:drop-shadow(0 0 6px #ff2a2a)}
 /* the keyboard */
 .keys{overflow-x:auto;max-width:100%;display:flex;flex-wrap:wrap;align-items:center;column-gap:20px}.keys>.row{flex:0 1 330px;margin:4px 0}.keys>.keyboard{flex:none}

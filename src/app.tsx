@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Footer } from "../kit/src/view/Links.js";
 import { PortPicker } from "../kit/src/view/PortPicker.js";
 import { MODES, keyName } from "./unit.js";
-import { SOURCES, TABS, type Model, type Tab, tabOfSlug, tabSlug, useModel, versionWords } from "./model.js";
+import { JOB_WORDS, SOURCES, TABS, type Model, type Tab, tabOfSlug, tabSlug, useModel, versionWords } from "./model.js";
 import { knobById } from "./params.js";
 import { Face } from "./views/Face.js";
 import { FirmwareView } from "./views/Firmware.js";
@@ -48,6 +48,7 @@ export function Page({ m }: { m: Model }) {
   const View = VIEWS[m.tab];
   const s = m.session, phase = s?.status.phase;
   const state = !s ? "Not connected"
+    : m.waitsForTab ? "another tab is running a job (the page waits)"
     : phase === "ready" ? versionWords(m.version)
     : m.isQuiet ? "in update mode? (the page waits)"
     : phase === "checking" ? "asking…" : phase === "unplugged" ? "unplugged" : "no answer";
@@ -80,7 +81,7 @@ export function Page({ m }: { m: Model }) {
           {m.mode !== "none" && <button class="btn" id="disconnect" disabled={!!s?.busy.holds("job")} onClick={() => void m.disconnect()}>Disconnect</button>}
         </span>
       </header>
-      {m.mode === "unit" && m.ports && <div class="bar"><PortPicker ports={m.ports} /></div>}
+      {m.mode === "unit" && m.ports && <div class="bar"><PortPicker ports={m.ports} locked={m.portsLocked} /></div>}
       {m.mode === "unit" && phase === "silent" && !m.isQuiet && <Silent m={m} />}
       {m.version && !m.build && <p class="note bar-note" id="unknown-build">The unit answers as a build this page doesn't know ({m.version.map((x) => x.toString(16)).join(" ")}). The page offers nothing it can't be sure of: see the Firmware tab.</p>}
       <nav aria-label="Parts of the page">
@@ -92,7 +93,7 @@ export function Page({ m }: { m: Model }) {
       {m.message && <p class="note bar-note" role="alert" id="message">{m.message}</p>}
       <BrokeOff m={m} />
       {m.isQuiet && m.tab !== "Firmware" && (
-        <p class="note bar-note" id="quiet-away">The page sends nothing by itself just now: the Firmware steps are at update mode (steps 5 to 7), and a unit in update mode must hear nothing but the file.{" "}
+        <p class="note bar-note" id="quiet-away">The page sends nothing by itself just now: the Firmware steps are at update mode (steps 5 to 7, or step 8 before Ask the unit), and a unit in update mode must hear nothing but the file.{" "}
           <button class="btn small" onClick={() => m.go("Firmware")}>Back to the Firmware steps</button>{" "}
           {m.canLeaveUpdateMode && <button class="btn small" id="not-update-mode" onClick={() => m.notInUpdateMode()}>It isn't in update mode: use it normally</button>}</p>
       )}
@@ -176,11 +177,16 @@ function SwitchAsk({ m }: { m: Model }) {
   return (
     <div class="card warnbox ask" id="switch-ask" role="alertdialog" aria-labelledby="switch-title" aria-describedby="switch-text" ref={box}
       onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), m.cancelSwitch())}>
-      <p id="switch-title"><b>{a.what} now would cut off what is running: {a.job}.</b></p>
-      <p id="switch-text">It would stop part-way, as Stop does: a DSP load leaves the unit safe (a power cycle, or "Back to the stock sound", brings the stock sound back); a firmware send writes nothing; a store says which programs were written. The page says so afterwards too.</p>
+      {a.job ? <>
+        <p id="switch-title"><b>{a.what} now would cut off what is running: {a.job}.</b></p>
+        <p id="switch-text">It would stop part-way, as Stop does: a DSP load leaves the unit safe (a power cycle, or "Back to the stock sound", brings the stock sound back); a firmware send writes nothing; a store says which programs were written. The page says so afterwards too.</p>
+      </> : <>
+        <p id="switch-title"><b>What was running has ended: {a.what.toLowerCase()} cuts nothing off now.</b></p>
+        <p id="switch-text">Nothing runs on the unit just now.</p>
+      </>}
       <p class="row">
-        <button class="btn main" id="switch-cancel" onClick={() => m.cancelSwitch()}>Keep it running</button>
-        <button class="btn" id="switch-go" onClick={() => a.go()}>Stop it, and go on</button>
+        <button class="btn main" id="switch-cancel" onClick={() => m.cancelSwitch()}>{a.job ? "Keep it running" : "Cancel"}</button>
+        <button class="btn" id="switch-go" onClick={() => a.go(a.job)}>{a.job ? "Stop it, and go on" : "Go on"}</button>
       </p>
     </div>
   );
@@ -196,19 +202,18 @@ function BrokeOff({ m }: { m: Model }) {
           <button class="btn small" id="dsp-broke-off-ok" onClick={() => m.forgetBrokeOff("dsp")}>Understood</button></p>
       )}
       {(["dsp", "fw", "store"] as const).some((w) => m.seen(w).elsewhere) && (
-        <p class="note bar-note" id="job-elsewhere">Another tab of this page is running a job in this browser ({(["dsp", "fw", "store"] as const).filter((w) => m.seen(w).elsewhere).map((w) => JOB_WORDS[w]).join(", ")}): leave that tab open until it ends. This tab says so if it breaks off.</p>
+        <p class="note bar-note" id="job-elsewhere">Another tab of this page is running a job in this browser ({m.jobsElsewhere.join(", ")}): leave that tab open until it ends. This tab says so if it breaks off.{m.waitsForTab ? " Until then this tab asks the unit nothing." : ""}</p>
       )}
       <StoreBrokeOff m={m} />
       {m.fwBrokeOff && (
         <p class="warn bar-note" id="fw-broke-off">A firmware send broke off before it finished (the tab was closed or reloaded, or another unit was started, during it). A send that stops part-way writes nothing: the unit still has its old OS. Switch it off, and start again from update mode.{" "}
-          <button class="btn small" onClick={() => (m.fwGo("mode"), m.go("Firmware"))}>Firmware, step 5</button>{" "}
+          <button class="btn small" id="fw-broke-off-mode" onClick={() => m.fwGo("mode") && m.go("Firmware")}>Firmware, step 5</button>{" "}
           <button class="btn small" id="fw-broke-off-ok" onClick={() => m.forgetBrokeOff("fw")}>Understood</button></p>
       )}
     </>
   );
 }
 
-const JOB_WORDS = { dsp: "a DSP load", fw: "a firmware send", store: "a store into the unit's memory" } as const;
 
 /** A store cut off by a closed or reloaded tab, or another unit started: what may have been written, and where the backup is. */
 function StoreBrokeOff({ m }: { m: Model }) {

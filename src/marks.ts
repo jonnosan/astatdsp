@@ -43,6 +43,8 @@ export class Marks {
   private beats = new Map<string, ReturnType<typeof setInterval>>();
   /** jobs this tab cut off itself, kept here too in case the storage can't be written */
   private cut = new Map<string, Mark>();
+  /** each running job's own data, kept here too: the storage may refuse, or its record go (another tab's Understood) */
+  private mine = new Map<string, Record<string, unknown>>();
   constructor(private readonly now: () => number = () => Date.now(), tab = newId()) {
     this.tab = tab;
   }
@@ -75,9 +77,6 @@ export class Marks {
   private put(key: string, m: Mark) {
     this.write(key, { ...this.read(key), [this.tab]: m });
   }
-  private own(key: string): Mark | undefined {
-    return this.read(key)[this.tab];
-  }
   private stopBeat(key: string) {
     const t = this.beats.get(key);
     if (t !== undefined) clearInterval(t);
@@ -88,22 +87,22 @@ export class Marks {
   begin(key: string, data: Record<string, unknown> = {}) {
     this.stopBeat(key);
     this.cut.delete(key);
+    this.mine.set(key, { ...data });
     this.put(key, { ...data, at: this.now() });
-    const t = setInterval(() => {
-      const m = this.own(key);
-      this.put(key, { ...(m ?? data), at: this.now() });
-    }, BEAT_MS);
+    const t = setInterval(() => this.put(key, { ...this.mine.get(key), at: this.now() }), BEAT_MS);
     (t as unknown as { unref?: () => void }).unref?.();
     this.beats.set(key, t);
   }
   /** What the job is doing now, for the words at the next visit. */
   update(key: string, data: Record<string, unknown>) {
     if (!this.beats.has(key)) return;
-    this.put(key, { ...this.own(key), ...data, at: this.now() });
+    this.mine.set(key, { ...this.mine.get(key), ...data });
+    this.put(key, { ...this.mine.get(key), at: this.now() });
   }
   /** The job ended while the page was still with it: its mark goes. */
   end(key: string) {
     this.stopBeat(key);
+    this.mine.delete(key);
     const all = this.read(key);
     delete all[this.tab];
     this.write(key, all);
@@ -112,7 +111,8 @@ export class Marks {
   cutOff(key: string) {
     if (!this.beats.has(key)) return;
     this.stopBeat(key);
-    const m: Mark = { ...this.own(key), at: this.now(), broke: true };
+    const m: Mark = { ...this.mine.get(key), at: this.now(), broke: true };
+    this.mine.delete(key);
     this.cut.set(key, m);
     this.put(key, m);
   }

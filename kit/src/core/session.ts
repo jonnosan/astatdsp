@@ -4,7 +4,7 @@
  *  ping until the ping is answered, so that a late reply can't be taken for the next request's. Nothing is repeated.
  *
  *  `busy` (busy.ts) says why the unit can't take everything now: controls are refused while a reason holds them, polling
- *  waits. `job` runs a long job with the unit to itself. Codes the device's data file refuses are refused here too, whatever
+ *  and `held` jobs wait. `job` runs a long job with the unit to itself. Codes the device's data file refuses are refused here too, whatever
  *  path they come by, as long as the caller names the code (`Keys` always does). */
 import { Busy } from "./busy.js";
 import type { Port } from "./port.js";
@@ -45,12 +45,16 @@ export interface RunOptions {
   control?: boolean;
   /** the device code it sends: refused if the data file refuses it */
   code?: number;
+  /** waits, as polling does, while busy holds polls (a key's up: never sent into a long job or a unit that must hear
+   *  nothing); otherwise in its turn, before polling */
+  held?: boolean;
 }
 
 interface Job {
   fn: (x: Exchange) => Promise<unknown>;
   key?: string;
   low: boolean;
+  held: boolean;
   done: (v: unknown) => void;
   fail: (e: unknown) => void;
 }
@@ -99,7 +103,7 @@ export class Session {
     const held = o.control ? this.busy.holds("controls") : null;
     if (held) return Promise.reject(new Refused(held));
     return new Promise((done, fail) => {
-      const job: Job = { fn, low: o.low ?? false, done: done as Job["done"], fail, ...(o.key ? { key: o.key } : {}) };
+      const job: Job = { fn, low: o.low ?? false, held: o.held ?? false, done: done as Job["done"], fail, ...(o.key ? { key: o.key } : {}) };
       const at = o.key ? this.queue.findIndex((j) => j.key === o.key) : -1;
       if (at >= 0) this.queue.splice(at, 1)[0]?.done(undefined);
       this.queue.push(job);
@@ -124,8 +128,9 @@ export class Session {
     if (this.running) return;
     this.running = true;
     for (;;) {
-      let i = this.queue.findIndex((j) => !j.low);
-      if (i < 0 && !this.busy.holds("polls")) i = 0;
+      const polls = !!this.busy.holds("polls");
+      let i = this.queue.findIndex((j) => !j.low && !(j.held && polls));
+      if (i < 0 && !polls) i = 0;
       const job = i < 0 ? undefined : this.queue.splice(i, 1)[0];
       if (!job) break;
       try {

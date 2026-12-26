@@ -187,15 +187,18 @@ function RingBox({ x, y, w, h }: { x: number; y: number; w: number; h: number })
 function KeyView({ k, m }: { k: P["keys"][number]; m: Model }) {
   const down = useRef(false);
   const held = m.keys?.state().down.has(k.code) ?? false;
+  const off = m.cantSend;
   const set = (on: boolean) => {
     if (down.current === on) return;
+    // nothing is asked for while the page can't send: no down, so no up either
+    if (on && off) return m.say(off);
     down.current = on;
     on ? m.keyDown(k.code) : m.keyUp(k.code);
   };
   const name = `${k.label === "♪" ? "AUDITION (demo)" : k.label === "SELECT" ? "SELECT (mode)" : `Key ${k.label}`}${k.sub && k.label !== "♪" && k.label !== "SELECT" ? `, ${k.sub}` : ""}`;
   const subY = k.y + k.h + (k.big ? 44 : 22);
   return (
-    <g class={`control key ${held ? "down" : ""}`} role="button" tabindex={0} aria-label={name} data-code={k.code}
+    <g class={`control key ${held ? "down" : ""} ${off ? "off" : ""}`} role="button" tabindex={0} aria-label={name} aria-disabled={off ? "true" : undefined} data-code={k.code}
       onPointerDown={(e) => (e.button === 0 && (e.currentTarget.setPointerCapture(e.pointerId), set(true)))}
       onPointerUp={() => set(false)} onPointerCancel={() => set(false)} onBlur={() => set(false)}
       onKeyDown={(e) => enter(e) && (e.preventDefault(), !e.repeat && set(true))} onKeyUp={(e) => enter(e) && set(false)}>

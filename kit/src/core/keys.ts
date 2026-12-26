@@ -3,7 +3,9 @@
  *  its data file gives the rules (`KeyRules`, from `keyRules`).
  *
  *  - **Down and up.** A key's down is sent when it goes down on the page and its up when it comes up. An up is sent only for a
- *    key whose down went out. Every send names its code, so the session refuses refused codes too.
+ *    key whose down went out, and is not even queued for a key whose down was refused or never asked for (a queued job makes
+ *    a doubtful session ping). Every send names its code, so the session refuses refused codes too.
+ *  - **Ups wait** while the session's busy holds polling (a long job, a unit that must hear nothing): they go when it ends.
  *  - **An up is owed** from when it is asked for until it was answered, or its sender said something else than "no answer". While it is owed it
  *    goes out again each time the unit answers again, however often it falls silent in between, unless the key was pressed anew.
  *  - **Refused** codes are never sent, down, up, latched or as a wheel step; the panel draws them out of reach with the reason.
@@ -118,6 +120,8 @@ export class Keys {
   private owed = new Set<number>();
   /** of those, the ones with a job in the queue or running */
   private going = new Set<number>();
+  /** downs in the queue or running, by code: their up may still be owed */
+  private downing = new Map<number, number>();
   /** how often `lost` has let go of everything */
   private losses = 0;
   private offs: (() => void)[] = [];
@@ -200,6 +204,7 @@ export class Keys {
   private goDown(code: number) {
     const turned = this.turnedSoFar();
     const latch = this.latched.has(code), losses = this.losses;
+    this.downing.set(code, (this.downing.get(code) ?? 0) + 1);
     this.session
       .run(async (x) => {
         await this.stepsFirst(x, turned);
@@ -219,8 +224,14 @@ export class Keys {
         this.isDown.add(code);
         this.changed();
       }, { control: true, code })
+      .finally(() => this.doneDown(code))
       .catch((e) => this.unpaid(code, e));
     this.changed();
+  }
+  private doneDown(code: number) {
+    const n = (this.downing.get(code) ?? 1) - 1;
+    if (n > 0) this.downing.set(code, n);
+    else this.downing.delete(code);
   }
   up(code: number) {
     this.clearTimer(code);
@@ -350,13 +361,15 @@ export class Keys {
     this.owed.delete(code);
   }
   private queueUp(code: number) {
+    // no down went out nor is on its way (refused, or never asked for): nothing to let go, and no job to queue
+    if (!this.isDown.has(code) && !this.downing.has(code)) return;
     const turned = this.turnedSoFar();
     this.session
       .run(async (x) => {
         await this.stepsFirst(x, turned);
         if (!this.isDown.has(code)) return; // its down never went out, or its up is owed by now
         await this.sendUp(x, code);
-      }, { code })
+      }, { code, held: true })
       .catch((e) => this.unpaid(code, e));
   }
   /** An owed up. */
@@ -366,7 +379,7 @@ export class Keys {
     this.session
       .run(async (x) => {
         if (this.owed.has(code)) await this.sendUp(x, code);
-      }, { code })
+      }, { code, held: true })
       .finally(() => this.going.delete(code))
       .catch((e) => this.unpaid(code, e));
   }

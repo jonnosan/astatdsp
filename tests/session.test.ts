@@ -105,7 +105,7 @@ describe("a new session while a job runs (Q2, Q18)", () => {
     const again = m.loadBrass1();
     await until(() => m.dsp.done > 0);
     m.startDemo("stock");
-    m.switchAsk!.go();
+    m.switchAsk!.go(m.switchAsk!.job);
     await again;
     expect(m.unit).not.toBe(unit);
     expect(m.unit?.firmware).toBe("stock");

@@ -78,7 +78,10 @@ describe("the update-mode quiet while the firmware is sent (R1)", () => {
     expect(m.fwGo("for-me")).toBe(false);
     expect(m.fwGo("check")).toBe(false);
     expect(m.fwStepRefused("risks")).toBe(true);
-    expect(m.fwStepRefused("mode")).toBe(false);
+    // the Send step stays in sight, with its progress and Stop, until the send has ended (R14 #7)
+    expect(m.fwStepRefused("mode")).toBe(true);
+    expect(m.fwStepRefused("restart")).toBe(true);
+    expect(m.fwStepRefused("send")).toBe(false);
     expect(m.isQuiet).toBe(true);
     expect(m.fw.step).toBe("send");
     m.cancelSend();
@@ -185,14 +188,15 @@ describe("the question before a new session (R4)", () => {
     const load = m.loadBrass1();
     await until(() => m.dsp.done > 0);
     expect(m.startDemo("stock")).toBe(false);
-    expect(m.switchAsk?.job).toMatch(/loading brass1/);
+    const first = m.switchAsk!.job;
+    expect(first).toMatch(/loading brass1/);
     await load;
     const all = m.sounds.saveBank("all");
     await until(() => m.sounds.done > 0);
-    m.switchAsk!.go();
+    m.switchAsk!.go(first); // an answer to words that no longer hold
     expect(m.unit).toBe(unit); // not cut off unasked
     expect(m.switchAsk?.job).toMatch(/reading all 400/);
-    m.switchAsk!.go(); // named, and the owner said go on
+    m.switchAsk!.go(m.switchAsk!.job); // named, and the owner said go on
     await all;
     expect(m.unit).not.toBe(unit);
     expect(m.unit?.firmware).toBe("stock");
@@ -206,7 +210,8 @@ describe("the question before a new session (R4)", () => {
     await until(() => m.dsp.done > 0);
     m.startDemo("stock");
     await load;
-    m.switchAsk!.go();
+    expect(m.switchAsk?.job).toBe(""); // the words say nothing runs now
+    m.switchAsk!.go(m.switchAsk!.job);
     expect(m.switchAsk).toBe(null);
     expect(m.unit).not.toBe(unit);
   }, 20000);
