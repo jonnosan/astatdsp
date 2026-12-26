@@ -167,7 +167,7 @@ function Send({ m }: { m: Model }) {
       <h3>Send <Untested id="install" risk /></h3>
       {!f ? <p>First make the file: <a href="#" onClick={(e) => (e.preventDefault(), m.fwGo("file"))}>step 4</a>.</p> : (
         <>
-          <p>{f.name}: {total} messages, one every {m.gapMs === 500 ? "half second" : `${m.gapMs} ms (the demo unit is quicker)`}, about {mmss(total * m.gapMs)}. The unit shows the percentage received.
+          <p>{f.stock ? `Novation's OS 2.1.02 (${f.name}, unchanged)` : `Our OS 3.0.05, made from your ${f.name}`}: {total} messages, one every {m.gapMs === 500 ? "half second" : `${m.gapMs} ms (the demo unit is quicker)`}, about {mmss(total * m.gapMs)}. The unit shows the percentage received.
             Leave this tab open and in front; the screen is kept awake, and closing the tab asks first.</p>
           <p class="row">
             <button class="btn main" id="send-it" disabled={sending || !m.session} onClick={() => void m.sendFile()}>Send it</button>

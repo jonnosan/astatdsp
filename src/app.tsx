@@ -63,7 +63,7 @@ export function Page({ m }: { m: Model }) {
         <View m={m} />
       </main>
       <Footer about={() => m.report()} sources={SOURCES} />
-      <p class="foot dim">The repository github.com/jonnosan/astatdsp is not public yet. astatdsp {typeof __VERSION__ === "string" ? __VERSION__ : ""} · not made or endorsed by Novation or Focusrite.</p>
+      <p class="foot dim">astatdsp {typeof __VERSION__ === "string" ? __VERSION__ : ""} · not made or endorsed by Novation or Focusrite.</p>
     </>
   );
 }

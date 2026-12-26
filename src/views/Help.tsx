@@ -26,7 +26,7 @@ export function HelpView({ m }: { m: Model }) {
         <li><BugReport m={m} />: the form has the page's version, the firmware and the browser filled in; copy the MIDI log into it.</li>
       </ul>
       <h2>More</h2>
-      <p>Source of this page and of our firmware: <Out href={SOURCES.page}>github.com/jonnosan/astatdsp</Out> (not yet public). Our technical notes on the A-Station: <Out href={SOURCES.notes}>jtx-undocumented-midi-details</Out>. Novation's user guide is on Novation's site.</p>
+      <p>Source of this page and of our firmware: <Out href={SOURCES.page}>github.com/jonnosan/astatdsp</Out>. Our technical notes on the A-Station: <Out href={SOURCES.notes}>jtx-undocumented-midi-details</Out>. Novation's user guide is on Novation's site.</p>
       <h2>What was tried on a unit</h2>
       <p class="dim">A label comes off only after that part was done on a real A-Station through this page. The demo unit doesn't count.</p>
       <table id="tried"><thead><tr><th>Part</th><th>State</th><th>How it was tried</th></tr></thead><tbody>
