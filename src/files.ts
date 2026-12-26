@@ -64,7 +64,9 @@ export function checkFile(name: string, bytes: Uint8Array): FileCheck {
     if (seen.has(s.program)) return no(`program ${s.program} is in it twice`);
     seen.add(s.program);
   }
-  if (sounds.some((s) => s.program === null) && sounds.length > 1) return no("it mixes a current sound with other sounds: not a file this page made or the unit sends");
+  const currents = sounds.filter((s) => s.program === null).length;
+  if (currents > 1) return no(`it holds ${currents} current sounds: a current-sound file holds one (not a file this page made or the unit sends)`);
+  if (currents && sounds.length > 1) return no("it mixes a current sound with other sounds: not a file this page made or the unit sends");
   if (globals) notes.add("the global settings in it are left alone");
   const banks = [1, 2, 3, 4].filter((b) => Array.from({ length: 100 }, (_, p) => b * 100 + p).every((n) => seen.has(n)));
   const words = sounds.length === 1

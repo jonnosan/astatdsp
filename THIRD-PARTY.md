@@ -16,6 +16,7 @@
 | D3 | [@types/node](https://github.com/DefinitelyTyped/DefinitelyTyped) | MIT |
 | D4 | [Playwright for Python](https://playwright.dev/python/), in the browser test | Apache-2.0 |
 | D5 | [Ghidra](https://ghidra-sre.org/), to read Novation's OS 2.1.02 and to emulate our builds | Apache-2.0 |
+| D6 | [dsp56300](https://github.com/dsp56300/dsp56300), the DSP56300 emulator: its line assembler (in our `dspasm`) assembles `dsp/brass1.asm`, and its core ran brass1 before the unit did | GPL-3.0 |
 
 ## Novation's
 

@@ -327,6 +327,15 @@ export class Sounds {
     this.ask = null;
     this.tell({ error: "", result: "" });
   }
+  /** Store what is shown (the current sound or a program read) into a user slot: it becomes the file below, as if saved and
+   *  chosen, and goes through the same question, memory protect check, backup and read-back as a file does. */
+  askShown(slot: number) {
+    const sh = this.shown;
+    if (!sh) return;
+    const data = sh.program === null ? soundFile(sh.data, sh.version) : programsFile([{ program: sh.program, data: sh.data, version: sh.version }]);
+    this.file = checkFile(sh.program === null ? "the current sound, as read" : `program ${sh.program}, as read`, data);
+    this.askSlot(0, slot);
+  }
   /** Try sound `i` of the file as the current sound (type 00): heard at once, not stored. Read back to see that it took. */
   async audition(i: number) {
     const f = this.file, s = f?.ok ? f.sounds[i] : undefined, name = f?.name ?? "";
@@ -382,7 +391,7 @@ export class Sounds {
       try {
         r = await this.storeOne(a.slot, msg, s);
       } catch (e) {
-        throw new NotTaken(`${e instanceof Stopped ? "You stopped it after the store went out" : `It broke off after the store went out: ${e instanceof Error ? e.message : e}`} Program ${a.slot} may have been written with the file's sound, or may still hold what was there: read program ${a.slot} to see. What was there before is in ${this.keep(backup)}; to put it back, choose that file here and store it into ${a.slot}.`);
+        throw new NotTaken(`${e instanceof Stopped ? "You stopped it after the store went out." : `It broke off after the store went out: ${e instanceof Error ? e.message : e}`} Program ${a.slot} may have been written with the file's sound, or may still hold what was there: read program ${a.slot} to see. What was there before is in ${this.keep(backup)}; to put it back, choose that file here and store it into ${a.slot}.`);
       }
       if (r.length) throw new NotTaken(`Program ${a.slot} read back different from the file in ${r.length} byte${r.length === 1 ? "" : "s"} (${r.slice(0, 6).join(", ")}${r.length > 6 ? ", …" : ""}): the unit took the message but did not store it as sent. Is memory protect off? Try again. What was there before is in ${this.keep(backup)}.`);
       this.tell({ result: `Stored as program ${a.slot}, and read back the same. What was there is in ${this.keep(backup)}.` });
@@ -420,7 +429,7 @@ export class Sounds {
         try {
           r = await this.storeOne(at(p), msgs[p]!, src[p]!);
         } catch (e) {
-          throw new NotTaken(`${e instanceof Stopped ? "You stopped it" : `It broke off: ${e instanceof Error ? e.message : e}`} ${where(p, true)}`);
+          throw new NotTaken(`${e instanceof Stopped ? "You stopped it." : `It broke off: ${e instanceof Error ? e.message : e}`} ${where(p, true)}`);
         }
         if (r.length) wrong.push(at(p));
         this.tell({ done: p + 1 });

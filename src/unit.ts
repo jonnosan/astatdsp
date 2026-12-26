@@ -228,13 +228,13 @@ export class DemoUnit extends Simulator implements Patch {
   /** What the display shows, as text, whatever runs (the page reads it only while the OS runs). */
   shown(): string {
     const b = this.boot;
+    if (!this.on) return "  "; // switched off: dark, whatever it was doing
     if (b === "nu") return this.ms % 1024 < 512 ? "nu" : "oS";
     if (b === "send") return this.ms % 1024 < 512 ? "SE" : "nd";
     if (b === "done") return this.ms % 1024 < 512 ? "tn" : "oF";
     if (b === "pa") return this.ms % 1024 < 512 ? "PA" : "ER";
     if (b === "cs") return this.ms % 1024 < 512 ? "CS" : "ER";
     if (typeof b === "number") return b >= 100 ? "00" : String(b).padStart(2, "0");
-    if (!this.on) return "  ";
     const [a, c] = this.display();
     return `${charOfSeg(a)}${charOfSeg(c)}`;
   }

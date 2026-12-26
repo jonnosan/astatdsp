@@ -2,7 +2,7 @@
 import type { Model } from "../model.js";
 import { SOURCES, pageVersion } from "../model.js";
 import { TRIALS } from "../tried.js";
-import { BugReport, Go, Out } from "./bits.js";
+import { BugReport, Go, Out, Untested } from "./bits.js";
 
 /** Novation's legacy downloads page for the A-Station: the user guide and the OS 2.1.02 file (gear/a-station.md "Sources"). */
 export const NOVATION_DOWNLOADS = "https://downloads.focusrite.com/novation/synthesisers-legacy/station";
@@ -18,16 +18,18 @@ export function HelpView({ m }: { m: Model }) {
 
       <h2 id="h-controls">Controls</h2>
       <ul>
-        <li><b>Knobs:</b> drag up or right to turn up; the mouse wheel; or Tab to one and use the arrow keys (Shift for fine steps). Each shows its CC number. A knob turned on the unit shows on the page within a second.</li>
-        <li><b>Keys on the panel:</b> click and hold, or Tab to one and hold Space. They act as the unit's own keys.</li>
-        <li><b>Notes:</b> the on-screen keyboard, or your computer's keys Z to M and Q to U. <b>Notes off</b>, at the top of every tab, lets go of everything.</li>
-        <li><b>Dimmed:</b> a control that can't reach the unit just now (not connected, the unit busy with a long job, or a build that lacks it); the words beside it or its tooltip say why. The slide switches can't be moved from the page: move them on the unit.</li>
+        <li><b>Knobs</b> <Untested id="knobs" />: drag up or right to turn up (on a touch screen, up and down: a sideways swipe scrolls the panel); the mouse wheel over a knob; or Tab to one and use the arrow keys (Shift for fine steps). Each shows its CC number. A knob that hasn't been read yet has no pointer. A knob turned on the unit shows on the page within a second <Untested id="fromUnit" />.</li>
+        <li><b>Keys on the panel</b> <Untested id="keys" />: click and hold, or Tab to one and hold Space. They act as the unit's own keys.</li>
+        <li><b>Notes:</b> the on-screen keys (a slide across them plays each), or your computer's keys Z to M and Q to U, on every tab with the panel; each key on screen shows its computer key. A key pressed while a button or field has the keyboard goes to that instead. <b>Notes off</b>, at the top of every tab, lets go of everything.</li>
+        <li><b>The keyboard alone:</b> "Skip to the tab's controls" is the first Tab stop; the tabs take the arrow keys; Back in the browser goes to the tab before.</li>
+        <li><b>Dimmed:</b> a control that can't reach the unit just now (not connected, the unit busy with a long job, or a build that lacks it), or one the DSP program running doesn't read (brass1); the words beside it or its tooltip say why. The slide switches can't be moved from the page: move them on the unit.</li>
         <li><b>Long jobs</b> (a bank read, a store, a firmware send) keep the screen awake and ask before the tab is closed. They go on if you switch to another tab.</li>
       </ul>
 
       <h2 id="h-ours">The A-Station with our firmware</h2>
-      <p>It plays and sounds exactly as with Novation's 2.1.02, and keeps your programs and settings. What it adds is a way for this page to reach it: the page can read the display and lights, press the panel's keys and turn its knobs. On the Voices tab, with OS 3.0.05, the page can put a DSP program of ours in place of the A-Station's own sound (brass1: eight voices, played by the unit's own panel, keys and MIDI) and go back to the stock sound without switching off. None of that is written to the unit's memory: a power cycle always brings the stock sound back.</p>
-      <p><b>Sounds</b> works with Novation's firmware too: reading the current sound and the 400 programs, saving them to files, trying a sound from a file and storing one into your banks all use the A-Station's own messages. With our firmware the page also follows a program you choose on the unit.</p>
+      <p>It keeps your programs and settings, and apart from the demo song (below) it plays as Novation's 2.1.02 does. What it adds is a way for this page to reach it: the page can read the display and lights, press the panel's keys and turn its knobs. On the Voices tab, with OS 3.0.05, the page can put a DSP program of ours in place of the A-Station's own sound (brass1: eight voices, played by the unit's own panel, keys and MIDI) and go back to the stock sound without switching off. None of that is written to the unit's memory: a power cycle always brings the stock sound back.</p>
+      <p id="h-demo-song">One thing plays differently: the demo song (AUDITION). Its drum part, MIDI channel 10, goes out of MIDI OUT for a drum machine to play, instead of being played by the A-Station. While the demo plays the A-Station still takes MIDI in, follows an incoming MIDI clock, and lets go of its notes when the demo stops. An incoming MIDI Start, Continue or Stop starts, resumes or stops the demo, but only in UTILITY mode with the clock source set to A, E or ES, so a sequencer's Start doesn't set it off in normal use.</p>
+      <p><b>Sounds</b> is meant to work with Novation's firmware too <Untested id="stockSounds" />: reading the current sound and the 400 programs, saving them to files, trying a sound from a file and storing one into your banks all use the A-Station's own messages. With our firmware the page also follows a program you choose on the unit.</p>
 
       <h2 id="h-sounds">Sounds and Voices, briefly</h2>
       <ul>
@@ -35,13 +37,13 @@ export function HelpView({ m }: { m: Model }) {
         <li><b>Programs:</b> 100 to 299 are the factory banks, 300 to 499 yours. "Choose it on the unit" is like choosing it on the panel: unsaved edits are dropped, nothing is stored.</li>
         <li><b>Save to files:</b> the current sound, one program, a bank, or all 400. The unit is only read.</li>
         <li><b>Try a file:</b> it becomes the sound you hear, not stored; choosing a program or switching off undoes it.</li>
-        <li><b>Store a file:</b> only into 300 to 499, after asking, with memory protect off. The page reads what is in that slot and saves it to a file first (you can switch that off for a single program; never for a bank), then reads the slot back to check it.</li>
+        <li><b>Store a file:</b> only into 300 to 499, after asking, with memory protect off. The page reads what is in that slot and saves it to a file first, always, then reads the slot back to check it. What is shown (the current sound, or a program read) can be stored the same way, without a file of your own.</li>
         <li><b>Memory protect</b> is a setting of the unit. To turn it off: SELECT (mode) until the UTILITY light is lit, press +, then SELECT (mode) back to PROGRAM (leaving the mode keeps it).</li>
         <li><b>Voices (DSP):</b> load brass1, play it from the Play tab or the unit, and "Back to the stock sound". Only OS 3.0.05 can do it.</li>
       </ul>
 
       <h2 id="h-firmware">Firmware</h2>
-      <p>Putting OS 3.0.05 on, going back to Novation's 2.1.02, and what to do if it doesn't start: <Go m={m} to="Firmware">the Firmware tab</Go>, every step in the page. Which build is on: the status at the top of the page, or the display at switch-on (<b>21</b> is Novation's 2.1, <b>30</b> ours; hold key 1 while switching on to see the rest, <b>05</b> for 3.0.05). This page: version <span id="page-version">{pageVersion()}</span>. Our firmware's source and build: <Out href={SOURCES.firmware}>the firmware folder</Out>.</p>
+      <p>Putting OS 3.0.05 on, going back to Novation's 2.1.02, and what to do if it doesn't start: <Go m={m} to="Firmware">the Firmware tab</Go>, every step in the page. Which build is on: the status at the top of the page, or the display at switch-on (<b>21</b> is Novation's 2.1, <b>30</b> ours; hold key 3 while switching on to see the rest, <b>05</b> for 3.0.05). This page: version <span id="page-version">{pageVersion()}</span>. Our firmware's source and build: <Out href={SOURCES.firmware}>the firmware folder</Out>.</p>
 
       <h2 id="h-limits">Limits</h2>
       <ul>
@@ -83,13 +85,14 @@ export function HelpView({ m }: { m: Model }) {
       <h2 id="credits">Credits</h2>
       <p>Made by Jonno Downes. Built with <Out href="https://preactjs.com/">Preact</Out> (MIT) and our <Out href="https://github.com/jonnosan/jtx-panel-kit">jtx-panel-kit</Out> (MIT); made with <Out href="https://vite.dev/">Vite</Out> and <Out href="https://vitest.dev/">Vitest</Out> (MIT) and <Out href="https://www.typescriptlang.org/">TypeScript</Out> (Apache 2.0).
         The A-Station's messages, its update file, its program layout and its memory were worked out from Novation's OS 2.1.02, read with <Out href="https://ghidra-sre.org/">Ghidra</Out> (Apache 2.0), from Novation's user guide, and from our own unit.
+        Our DSP program brass1 was assembled and tried with the open <Out href="https://github.com/dsp56300/dsp56300">dsp56300</Out> emulator (GPL 3.0): its line assembler and its DSP56300 core, used to make the page, not in it.
         The full list with licences is in THIRD-PARTY.txt beside the page.</p>
       <p>No Novation firmware and none of Novation's factory sounds are in this page or its repo: the page holds only our own bytes, makes the firmware file from yours, and the demo unit's programs are made-up sounds of ours.
         Not made or endorsed by Novation or Focusrite. Novation and A-Station are Focusrite's names, used only to say what this works with. This page and our firmware's own code are MIT licensed.</p>
 
       <h2 id="h-privacy">Privacy</h2>
       <p>The page sends nothing anywhere: no tracking, no uploads. Files you choose (Novation's OS file, a sound file) are read in your browser and go only to your unit, when you press a button. Files the page makes are handed to your browser to save.</p>
-      <p>It keeps three things in this browser's local storage: which two MIDI ports you used last (<code>midi-ports:</code> followed by the page's address), the A-Station's MIDI channel (<code>astatdsp:channel</code>), and, only while a DSP load runs, a mark that it is running (<code>astatdsp:dsp-job</code>), so that a load cut off by a closed tab is mentioned next time. Clearing the site's data removes them.</p>
+      <p>It keeps three things in this browser's local storage: which two MIDI ports you used last (<code>midi-ports:</code> followed by the page's address), the A-Station's MIDI channel (<code>astatdsp:channel</code>), and, while a DSP load or a firmware send runs, a mark that it is running (<code>astatdsp:dsp-job</code>, <code>astatdsp:fw-send</code>). The mark goes when the job ends; one cut off by a closed or reloaded tab, or by another unit started, stays until you press Understood, so that it is mentioned next time. Clearing the site's data removes them.</p>
       <p>"Report a bug" opens a form on GitHub with the page's version, the firmware and the browser filled in: no port names, no serial numbers. Nothing is sent until you submit it there.</p>
     </div>
   );

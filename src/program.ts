@@ -70,7 +70,7 @@ add(52, "Filter", "mod env to frequency", cc(107), sgn);
 add(56, "Oscillators", "FM (osc 2 → 3) fixed level", nr(0), pct);
 add(57, "Oscillators", "FM envelope depth", nr(1), sgn);
 add(58, "Oscillators", "FM envelope velocity", nr(2), sgn);
-add(59, "Envelopes", "FM envelope attack", nr(3), (v) => `≈ ${secs(curve.attack(v))}`);
+add(59, "Envelopes", "FM envelope attack", nr(3), (v) => `≈ ${secs(curve.fmAttack(v))}`);
 add(60, "Envelopes", "FM envelope decay", nr(4), (v) => `≈ ${secs(curve.time(v))}`);
 add(61, "Envelopes", "amp velocity", cc(112), sgn);
 add(62, "Envelopes", "amp attack", cc(108), (v) => `≈ ${secs(curve.attack(v))}`);

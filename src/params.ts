@@ -36,15 +36,19 @@ export interface KnobDef {
 }
 
 const signed = (v: number) => (v === 64 ? "0" : v > 64 ? `+${v - 64}` : `−${64 - v}`);
+/** A signed depth in words: "no vibrato" at the centre, "vibrato +12" either side. */
+const depth = (what: string) => (v: number) => (v === 64 ? `no ${what}` : `${what} ${signed(v)}`);
 const pct = (v: number) => `${Math.round((100 * v) / 127)} %`;
 const exp = (lo: number, hi: number, v: number) => lo * (hi / lo) ** (v / 127);
-export const hz = (f: number) => (f >= 1000 ? `${(f / 1000).toFixed(f >= 10000 ? 0 : 1)} kHz` : f >= 10 ? `${Math.round(f)} Hz` : `${f.toFixed(1)} Hz`);
+export const hz = (f: number) => (f >= 1000 ? `${(f / 1000).toFixed(f >= 10000 ? 0 : 1)} kHz` : f >= 10 ? `${Math.round(f)} Hz` : f >= 1 ? `${f.toFixed(1)} Hz` : `${Number(f.toPrecision(2))} Hz`);
 export const secs = (t: number) => (t < 0.001 ? `${Math.round(t * 1e6)} µs` : t < 1 ? `${Math.round(t * 1000)} ms` : `${t.toFixed(1)} s`);
 
 /** The curves the demo unit plays and the page shows, all approximate (the A-Station's own were not measured). */
 export const curve = {
   cutoff: (v: number) => exp(5, 24000, v),
   attack: (v: number) => exp(0.00025, 20, v),
+  /** the FM envelope's attack starts at 500 µs (the manual's range), the amp and mod envelopes' at 250 µs */
+  fmAttack: (v: number) => exp(0.0005, 20, v),
   time: (v: number) => exp(0.001, 20, v),
   /** LFO speed (free) to Hz, as the OS computes it: x = 0x4700 + 2/3 of the value in 1/1024 octaves, a 2^(x/1024) with a
    *  straight-line mantissa, faded to 0 below 32; the DSP adds the word to a 24-bit phase 3038.19 times a second (Fs / 16).
@@ -70,17 +74,17 @@ export const KNOBS: KnobDef[] = [
   { id: "lfoDelay", label: "delay", section: "lfo", slot: 3, key: (s) => ccAt(s.lfo ? 85 : 82), print: (s) => `CC ${s.lfo ? 85 : 82}`, say: (v) => (v === 0 ? "no delay" : `fades in over ≈ ${secs(curve.lfoDelay(v))}`), follows: "lfo select" },
   { id: "semitone", label: "semitone", section: "osc", slot: 4, key: osc(40), print: oscPrint(40), say: (v) => `${curve.semis(v) > 0 ? "+" : ""}${curve.semis(v)} semitones`, follows: "osc select" },
   { id: "detune", label: "detune", section: "osc", slot: 5, key: osc(41), print: oscPrint(41), say: (v) => `${curve.cents(v) > 0 ? "+" : ""}${curve.cents(v)} cents`, follows: "osc select" },
-  { id: "pw", label: "pulse width", section: "osc", slot: 6, key: (s) => ccAt((s.pwm ? 46 : 45) + 8 * s.osc), print: (s) => `CC ${(s.pwm ? 46 : 45) + 8 * s.osc}`, say: (v) => `${Math.round(curve.pulse(v) * 100)} % pulse (${signed(v)})`, follows: "osc select, pwm source (lfo2: the PWM depth, CC 46; inferred)" },
-  { id: "oscModEnv", label: "mod env depth", section: "osc", slot: 7, key: osc(44), print: oscPrint(44), say: (v) => `pitch from the mod envelope ${signed(v)}`, follows: "osc select" },
-  { id: "oscLfo1", label: "lfo1 depth", section: "osc", slot: 8, key: osc(43), print: oscPrint(43), say: (v) => `vibrato ${signed(v)}`, follows: "osc select" },
+  { id: "pw", label: "pulse width", section: "osc", slot: 6, key: (s) => ccAt((s.pwm ? 46 : 45) + 8 * s.osc), print: (s) => `CC ${(s.pwm ? 46 : 45) + 8 * s.osc}`, say: (v) => `${Math.round(curve.pulse(v) * 100)} % pulse${v === 64 ? " (the centre: square)" : ` (${signed(v)})`}`, follows: "osc select, pwm source (lfo2: the PWM depth, CC 46; inferred)" },
+  { id: "oscModEnv", label: "mod env depth", section: "osc", slot: 7, key: osc(44), print: oscPrint(44), say: depth("pitch from the mod envelope"), follows: "osc select" },
+  { id: "oscLfo1", label: "lfo1 depth", section: "osc", slot: 8, key: osc(43), print: oscPrint(43), say: depth("vibrato"), follows: "osc select" },
   { id: "mix12", label: "osc 1 · 1&2 · 2", section: "mixer", slot: 9, key: () => "mix12", print: () => "CC 72/73", say: (v) => `osc 1 ${pct(mix12(v)[0])}, osc 2 ${pct(mix12(v)[1])}` },
   { id: "osc3", label: "osc3", section: "mixer", slot: 10, key: () => "cc74", print: () => "CC 74", say: (v) => (v === 0 ? "off" : pct(v)) },
   { id: "level", label: "level", section: "mixer", slot: 0x12, key: (s) => ccAt(75 + s.src), print: (s) => `CC ${75 + s.src}`, say: (v) => (v === 0 ? "off" : pct(v)), follows: "source" },
   { id: "cutoff", label: "frequency", section: "filter", slot: 0x0b, key: () => "cc105", print: () => "CC 105", say: (v) => `≈ ${hz(curve.cutoff(v))}` },
   { id: "resonance", label: "resonance", section: "filter", slot: 0x0c, key: () => "cc106", print: () => "CC 106", say: (v) => (v === 0 ? "none" : v < 40 ? `mild (${v})` : v < 100 ? `strong (${v})` : `near self-oscillation (${v})`) },
-  { id: "filterLfo2", label: "lfo2 depth", section: "filter", slot: 0x0d, key: () => "cc102", print: () => "CC 102", say: (v) => `wah from LFO 2 ${signed(v)}` },
+  { id: "filterLfo2", label: "lfo2 depth", section: "filter", slot: 0x0d, key: () => "cc102", print: () => "CC 102", say: depth("wah from LFO 2") },
   { id: "keyTrack", label: "key track", section: "filter", slot: 0x13, key: () => "n11", print: () => "NRPN 11", say: (v) => (v === 0 ? "none" : `${pct(v)} of the keyboard`) },
-  { id: "filterModEnv", label: "mod env depth", section: "filter", slot: 0x14, key: () => "cc107", print: () => "CC 107", say: (v) => `sweep ${signed(v)} (≈ ${(curve.depth(v) * 7).toFixed(1)} octaves at the peak)` },
+  { id: "filterModEnv", label: "mod env depth", section: "filter", slot: 0x14, key: () => "cc107", print: () => "CC 107", say: (v) => (v === 64 ? "no sweep" : `sweep ${signed(v)} (≈ ${(curve.depth(v) * 7).toFixed(1)} octaves at the peak)`) },
   { id: "ampA", label: "attack", section: "amp", slot: 0x0e, key: () => "cc108", print: () => "CC 108", say: (v) => `≈ ${secs(curve.attack(v))}` },
   { id: "ampD", label: "decay", section: "amp", slot: 0x0f, key: () => "cc109", print: () => "CC 109", say: (v) => `≈ ${secs(curve.time(v))}` },
   { id: "ampS", label: "sustain", section: "amp", slot: 0x10, key: () => "cc110", print: () => "CC 110", say: (v) => (v === 0 ? "silent" : pct(v)) },
