@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DSP_KEY, Marks, STALE_MS, STORE_KEY } from "../src/marks.js";
 import { Model } from "../src/model.js";
+import { ownerKeepsBackups } from "./owner.js";
 import { describe as describeProgram } from "../src/program.js";
 import { focusTakes } from "../src/playkeys.js";
 import { wheelTurns } from "../src/views/Face.js";
@@ -29,6 +30,7 @@ beforeEach(() => {
     removeItem: (k: string) => void store.delete(k),
   });
   vi.spyOn(Model.prototype, "download").mockReturnValue(true);
+  ownerKeepsBackups();
 });
 let ms: Model[] = [];
 afterEach(() => {

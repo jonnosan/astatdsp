@@ -78,7 +78,7 @@ export function Page({ m }: { m: Model }) {
           <button class="btn" id="notes-off" onClick={() => m.notesOff()}>Notes off</button>
           {m.mode === "none" && <button class="btn" id="hdr-demo" onClick={() => m.startDemo("3.0.05", { then: () => m.tab === "Start" && m.go("Play") })}>Demo unit</button>}
           {m.mode === "none" && !m.demoOnly && <button class="btn" id="hdr-connect" onClick={() => void m.connect()}>Your unit…</button>}
-          {m.mode !== "none" && <button class="btn" id="disconnect" disabled={!!s?.busy.holds("job")} onClick={() => void m.disconnect()}>Disconnect</button>}
+          {m.mode !== "none" && <button class="btn" id="disconnect" disabled={!!m.jobHolds} onClick={() => void m.disconnect()}>Disconnect</button>}
         </span>
       </header>
       {m.mode === "unit" && m.ports && <div class="bar"><PortPicker ports={m.ports} locked={m.portsLocked} /></div>}
@@ -179,7 +179,8 @@ function SwitchAsk({ m }: { m: Model }) {
       onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), m.cancelSwitch())}>
       {a.job ? <>
         <p id="switch-title"><b>{a.what} now would cut off what is running: {a.job}.</b></p>
-        <p id="switch-text">It would stop part-way, as Stop does: a DSP load leaves the unit safe (a power cycle, or "Back to the stock sound", brings the stock sound back); a firmware send writes nothing; a store says which programs were written. The page says so afterwards too.</p>
+        <p id="switch-text">{m.waiting ? <>The wait itself goes on: the page stays quiet with the next unit too, until Ask the unit in the Firmware steps. Don't switch your unit off while it may still be writing its flash.</>
+          : <>It would stop part-way, as Stop does: a DSP load leaves the unit safe (a power cycle, or "Back to the stock sound", brings the stock sound back); a firmware send writes nothing; a store says which programs were written; a read or a sound tried changes nothing more. The page says so afterwards too.</>}</p>
       </> : <>
         <p id="switch-title"><b>What was running has ended: {a.what.toLowerCase()} cuts nothing off now.</b></p>
         <p id="switch-text">Nothing runs on the unit just now.</p>

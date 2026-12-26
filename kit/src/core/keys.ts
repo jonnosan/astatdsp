@@ -14,6 +14,7 @@
  *  - **Tap** (`rules.tap`). A key let go within `afterMs` goes out as ONE session job, down, `forMs`, up, so no poll and no other
  *    key can get between: for a unit where a key held a little too long does something else. Its down waits until the key is let
  *    go, is held longer than `afterMs`, or another key or knob is used (then it is the one held under it).
+ *  - **Forget** (`forget`): the unit restarts (an update), so it holds nothing: what is held, owed or queued is dropped, unsent.
  *  - **The page lets go by itself** of every held key and drops the wheel's steps: when the stop key is pressed (before it is
  *    sent), when busy begins (the ups still go), when the unit stops answering or the port goes (nothing can be sent then: the
  *    page says the unit may still hold the key), when the tab closes (`releaseAtOnce`), and of a key held down by hand for longer
@@ -124,6 +125,8 @@ export class Keys {
   private downing = new Map<number, number>();
   /** how often `lost` has let go of everything */
   private losses = 0;
+  /** how often `forget` has: a down or tap queued before it sends nothing */
+  private forgets = 0;
   private offs: (() => void)[] = [];
 
   constructor(private readonly session: Session, private readonly send: KeySender, readonly rules: KeyRules) {
@@ -203,10 +206,11 @@ export class Keys {
   }
   private goDown(code: number) {
     const turned = this.turnedSoFar();
-    const latch = this.latched.has(code), losses = this.losses;
+    const latch = this.latched.has(code), losses = this.losses, forgets = this.forgets;
     this.downing.set(code, (this.downing.get(code) ?? 0) + 1);
     this.session
       .run(async (x) => {
+        if (forgets !== this.forgets) return; // the unit restarted while this waited (`forget`)
         await this.stepsFirst(x, turned);
         // the unit fell silent while this waited, and `lost` let go of the latch: nobody would send this down's up
         if (latch && losses !== this.losses && !this.latched.has(code)) return;
@@ -289,6 +293,18 @@ export class Keys {
     this.pending.clear();
     return ok;
   }
+  /** The unit is restarting (an update): it holds no key afterwards, so nothing is let go. Every held, latched or owed key is
+   *  forgotten, the wheel's steps dropped, and the downs, taps and ups still queued send nothing. */
+  forget() {
+    this.forgets++;
+    this.isDown.clear();
+    this.latched.clear();
+    this.owed.clear();
+    for (const c of [...this.timers.keys()]) this.clearTimer(c);
+    this.dropWaiting();
+    this.dropWheel();
+    this.changed();
+  }
   dispose() {
     for (const off of this.offs.splice(0)) off();
     for (const c of [...this.timers.keys()]) this.clearTimer(c);
@@ -299,9 +315,10 @@ export class Keys {
   /** Down and up as one job: nothing else goes out between them. */
   private tapNow(code: number) {
     this.changed();
-    const turned = this.turnedSoFar();
+    const turned = this.turnedSoFar(), forgets = this.forgets;
     this.session
       .run(async (x) => {
+        if (forgets !== this.forgets) return;
         await this.stepsFirst(x, turned);
         await this.sureDown(x, code);
         const ms = this.rules.tap?.forMs ?? 0;

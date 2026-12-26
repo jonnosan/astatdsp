@@ -49,6 +49,9 @@ export interface Made {
   backup?: boolean;
   /** whether the browser took the download (false: save it from the list) */
   saved: boolean;
+  /** a backup the owner said is theirs ("I have the backup file"), or saved from the list: a download the browser started
+   *  may still have been blocked or asked about, so only this lets a store go on */
+  kept?: boolean;
 }
 export type Ask = null | { kind: "slot"; sound: number; slot: number } | { kind: "bank"; from: number; to: number };
 
@@ -79,6 +82,8 @@ export class Sounds {
   ask: Ask = null;
   /** the log's counting line while a bulk job runs (L2) */
   bulk: string | null = null;
+  /** a store waits for the owner to say they have this backup file, or null */
+  keepAsk: string | null = null;
   private stop: AbortController | null = null;
   private followAt: ReturnType<typeof setTimeout> | null = null;
 
@@ -113,6 +118,7 @@ export class Sounds {
     this.busy = "";
     this.bulk = null;
     this.ask = null;
+    this.keepAsk = null;
   }
   cancel() {
     this.stop?.abort();
@@ -159,7 +165,9 @@ export class Sounds {
     const end = s.busy.begin(why, { job: long });
     this.stop = new AbortController();
     this.tell({ busy: why, error: "", result: "", done: 0, total: 0 });
+    this.m.notesOffHere(); // their note-offs owed until the job has ended
     try {
+      await s.idle(); // a session job under way (a panel read, a ping) finishes before this job's first message
       return await fn();
     } catch (e) {
       this.tell({ error: e instanceof Stopped ? e.message : e instanceof NotTaken || e instanceof StoreRefused || e instanceof Refused ? e.message : `It broke off: ${e instanceof Error ? e.message : e}` });
@@ -286,10 +294,22 @@ export class Sounds {
     this.made = f.backup ? [f, ...backups, ...saves.slice(0, 8)] : [...backups, f, ...saves.slice(0, 7)];
     this.m.tell();
   }
-  /** The owner saved `name` from the list. */
+  /** The owner saved `name` from the list: theirs, so a store waiting for it goes on. */
   savedFile(name: string) {
     const f = this.made.find((x) => x.name === name);
-    if (f && !f.saved) (f.saved = true), this.m.tell();
+    if (f && !(f.saved && f.kept)) (f.saved = f.kept = true), this.m.tell();
+  }
+  /** "I have the backup file": the owner says the backup a store waits for is in their downloads. */
+  haveBackup() {
+    const f = this.made.find((x) => x.name === this.keepAsk);
+    if (f && !f.kept) (f.kept = true), this.m.tell();
+  }
+  /** "Save it again": the backup a store waits for, offered to the browser once more. */
+  saveAgain() {
+    const f = this.made.find((x) => x.name === this.keepAsk);
+    if (!f) return;
+    f.saved = this.m.download(f.name, f.data) || f.saved;
+    this.m.tell();
   }
   /** A backup's name: what it holds, the time, and a counter if two fall in the same second. Never one already offered. */
   private backupName(what: string) {
@@ -305,20 +325,28 @@ export class Sounds {
     this.offer({ name, data, words, backup: true, saved: false });
     return name;
   }
-  /** Nothing is stored until the backup's download has started: if the browser didn't start it, wait for the owner to save
-   *  it from the list (Stop leaves the unit as it was). The undo of a store must not live only in an open tab. */
+  /** Nothing is stored until the owner has the backup: they press "I have the backup file" (a download the browser started may
+   *  still be blocked, or wait on a question of the browser's), or save it from the list. "Save it again" offers it once more;
+   *  Stop leaves the unit as it was. The undo of a store must not live only in an open tab. */
   private async backupKept(name: string) {
     const f = this.made.find((x) => x.name === name);
-    if (!f || f.saved) return;
-    this.tell({ result: `The browser did not save the backup ${name}. Save it from the list on this tab: the store goes on once it is saved. Stop leaves the unit as it was.` });
-    await this.stopSays(`Stopped before storing: nothing was written. The backup ${name} is still in the list.`, async () => {
-      while (!f.saved) await this.wait(200);
-    });
+    if (!f || f.kept) return;
+    this.keepAsk = name;
+    this.tell({ result: f.saved
+      ? `Is the backup ${name} in your downloads? The browser may have blocked it or be asking about it. Press "I have the backup file" once it is there, or "Save it again": nothing is stored until then. Stop leaves the unit as it was.`
+      : `The browser did not save the backup ${name}. Save it from the list on this tab, or press "Save it again": the store goes on once it is saved. Stop leaves the unit as it was.` });
+    try {
+      await this.stopSays(`Stopped before storing: nothing was written. The backup ${name} is still in the list.`, async () => {
+        while (!f.kept) await this.wait(200);
+      });
+    } finally {
+      this.keepAsk = null;
+    }
   }
   /** What to say about a backup's file. */
   private keep(name: string) {
     const f = this.made.find((x) => x.name === name);
-    return f && !f.saved ? `${name} (the browser did not save it: save it from the list on this tab now, and keep it)` : `${name} (in your downloads: keep it)`;
+    return f && !f.saved && !f.kept ? `${name} (the browser did not save it: save it from the list on this tab now, and keep it)` : `${name} (in your downloads: keep it)`;
   }
 
   // ---- from a file

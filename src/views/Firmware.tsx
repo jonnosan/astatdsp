@@ -130,7 +130,7 @@ function Backup({ m }: { m: Model }) {
         <button class="btn" id="backup-sound" disabled={!m.session || !!busy || !!held} title={held ?? undefined} onClick={() => void get("sound")}>{busy === "sound" ? "Asking…" : "Read the current sound"}</button>
         <Save data={files.sound} name="a-station-sound.syx" id="save-sound">Save a-station-sound.syx</Save>
       </p>
-      {held && <p class="dim" id="backup-busy">Not now: {held}.</p>}
+      {held && !busy && <p class="dim" id="backup-busy">Not now: {held}.</p>}
       <p class="dim">These are the unit's own dumps (270 and 142 bytes); any SysEx librarian can send them back.</p>
     </>
   );

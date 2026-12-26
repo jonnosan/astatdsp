@@ -143,7 +143,7 @@ describe("a job cut off by the tab going (Q11, Q12)", () => {
     expect(store.has("astatdsp:dsp-job")).toBe(false);
     expect(model().dspBrokeOff).toBe(false);
   }, 20000);
-  it("keeps a firmware send's record the same way, and clears it when a send ends on its own", async () => {
+  it("keeps a firmware send's record the same way, and clears it at Ask the unit after a send ends on its own", async () => {
     const m = model();
     m.go("Firmware");
     m.startDemo("stock");
@@ -175,6 +175,12 @@ describe("a job cut off by the tab going (Q11, Q12)", () => {
     n.cancelSend();
     await s2;
     expect(n.fw.result).toBe("stopped");
+    // the unit may still be in update mode: the wait stays in the mark (not a send that broke off) until Ask the unit
+    expect(JSON.parse(store.get("astatdsp:fw-send")!)[n.marks.tab]).toMatchObject({ wait: "send", sent: true });
+    expect(n.fwBrokeOff).toBe(false);
+    n.fwGo("restart");
+    n.backOn();
+    await n.check();
     expect(store.has("astatdsp:fw-send")).toBe(false);
     expect(n.fwBrokeOff).toBe(false);
   }, 20000);

@@ -13,6 +13,7 @@ import { Session, type Exchange } from "../kit/src/core/session.js";
 import { demoFile, messagesOf } from "../src/fwbridge.js";
 import { Marks, STORE_KEY } from "../src/marks.js";
 import { Model } from "../src/model.js";
+import { ownerKeepsBackups } from "./owner.js";
 
 const until = async (ok: () => boolean, ms = 8000) => {
   const end = Date.now() + ms;
@@ -31,6 +32,7 @@ beforeEach(() => {
     removeItem: (k: string) => void store.delete(k),
   });
   vi.spyOn(Model.prototype, "download").mockReturnValue(true);
+  ownerKeepsBackups();
 });
 let ms: Model[] = [];
 afterEach(() => {

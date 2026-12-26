@@ -5,6 +5,7 @@ import { StoreRefused, afterTaking, programChange, programFileMessage, programRe
 import { checkFile, programsFile } from "../src/files.js";
 import { describe as describeProgram, FIELDS } from "../src/program.js";
 import { Model } from "../src/model.js";
+import { ownerKeepsBackups } from "./owner.js";
 import { DemoUnit, VERSION, madeUp } from "../src/unit.js";
 import { describer } from "../src/meaning.js";
 
@@ -18,7 +19,11 @@ const until = async (ok: () => boolean, ms = 8000) => {
   }
 };
 // the browser starts every download, unless a test says not (tests run with no document)
-beforeEach(() => void vi.spyOn(Model.prototype, "download").mockReturnValue(true));
+let keeper: ReturnType<typeof ownerKeepsBackups>;
+beforeEach(() => {
+  vi.spyOn(Model.prototype, "download").mockReturnValue(true);
+  keeper = ownerKeepsBackups();
+});
 afterEach(() => vi.restoreAllMocks());
 
 const sound = (x = 1) => Uint8Array.from({ length: 128 }, (_, i) => (i * x) & 0x7f);
@@ -282,6 +287,8 @@ describe("a reply equal to what the page sent", () => {
       const s = m.sounds, u = m.unit!;
       await until(() => s.why === "" && (fw === "stock" || m.linked));
       s.chooseFile("a.syx", soundMessage(sound(7), ver));
+      // a job waits for a session job under way: on a stock unit a ping waits out its time-out first (not timed here)
+      await m.session!.idle();
       let t = Date.now();
       await s.audition(0);
       expect(s.error).toBe("");
@@ -290,6 +297,7 @@ describe("a reply equal to what the page sent", () => {
       s.chooseFile("b.syx", programFileMessage(345, sound(9), ver));
       const seen = asks41(u, 345);
       s.askSlot(0, 345);
+      await m.session!.idle();
       t = Date.now();
       await s.storeSlot();
       expect(s.error).toBe("");
@@ -342,6 +350,7 @@ describe("a store that breaks off", () => {
     s.askSlot(0, 345);
     const send = u.send.bind(u);
     u.send = (x: Uint8Array) => (x[7] === 1 && x[8] === 1 && setTimeout(() => s.cancel(), 2), send(x));
+    await m.session!.idle(); // a ping under way on the stock unit waits out its time-out first: not timed here
     const t = Date.now();
     await s.storeSlot();
     expect(Date.now() - t).toBeLessThan(500); // the wait ends at Stop
@@ -404,6 +413,7 @@ describe("a store that breaks off", () => {
 
 describe("backups before a store", () => {
   it("always makes one, each with its own name, never dropped, offered until saved when the browser can't download", async () => {
+    keeper.mockRestore(); // this owner saves it from the list
     m = new Model();
     m.startDemo("stock");
     const s = m.sounds;
