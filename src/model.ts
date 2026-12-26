@@ -245,6 +245,7 @@ export class Model {
   }
 
   private link(port: Port) {
+    this.echoes.reset();
     const s = new Session(
       tap(port, (d, m) => {
         if (d === "out") this.echoes.out(m);
@@ -329,15 +330,21 @@ export class Model {
     if (rx !== this.channel) this.setChannel(rx);
     this.txChannel = (g[GLOBAL.tx] ?? 0) + 1;
   }
-  /** A file the page made, handed to the browser to save (nothing leaves the browser). */
-  download(name: string, data: Uint8Array) {
-    if (typeof document === "undefined" || typeof URL.createObjectURL !== "function") return;
-    const url = URL.createObjectURL(new Blob([data as unknown as BlobPart], { type: "application/octet-stream" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: name });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  /** A file the page made, handed to the browser to save (nothing leaves the browser). Whether the download could be started
+   *  (false: no document here, or the browser refused; the file stays offered in the list). */
+  download(name: string, data: Uint8Array): boolean {
+    if (typeof document === "undefined" || typeof URL.createObjectURL !== "function") return false;
+    try {
+      const url = URL.createObjectURL(new Blob([data as unknown as BlobPart], { type: "application/octet-stream" }));
+      const a = Object.assign(document.createElement("a"), { href: url, download: name });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   // ---- what the unit sends by itself

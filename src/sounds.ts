@@ -10,8 +10,10 @@
  *  - Only the owner's click sends anything. Following a program chosen on the unit (its CC 32 + program change on the Tx
  *    channel) reads the current sound again by itself only once our firmware has answered, as the page's rule is.
  *  - Storing writes the unit's memory: only into 300-499 (device.ts refuses the rest), never with memory protect on (read from
- *    the globals just before), with the slot read and saved to a file first (asked; always for a bank), and every stored program
- *    read back and compared: accepted is not the same as stored. */
+ *    the globals just before), with the slot read and saved to a file first (always: one slot or a bank; each backup its own
+ *    name, kept in the list), and every stored program read back and compared: accepted is not the same as stored. Anything
+ *    that breaks off once a store message has gone out says which programs are the file's, which one may have been written,
+ *    and which file holds what was there. */
 import { sleep } from "../kit/src/core/timer.js";
 import { Refused } from "../kit/src/core/session.js";
 import {
@@ -40,6 +42,10 @@ export interface Made {
   name: string;
   data: Uint8Array;
   words: string;
+  /** what was in the unit before a store: never dropped from the list */
+  backup?: boolean;
+  /** whether the browser took the download (false: save it from the list) */
+  saved: boolean;
 }
 export type Ask = null | { kind: "slot"; sound: number; slot: number } | { kind: "bank"; from: number; to: number };
 
@@ -50,6 +56,8 @@ export class NotTaken extends Error {
   }
 }
 class Stopped extends Error {}
+/** The waits of a job: Stop ends them at once. */
+const STOP = "Stopped.";
 
 export class Sounds {
   shown: Shown | null = null;
@@ -62,11 +70,10 @@ export class Sounds {
   total = 0;
   error = "";
   result = "";
-  /** files the page made: the last save, and each backup before a store */
+  /** files the page made: the last saves, and every backup before a store */
   made: Made[] = [];
   file: FileCheck | null = null;
   ask: Ask = null;
-  backupFirst = true;
   /** the log's counting line while a bulk job runs (L2) */
   bulk: string | null = null;
   private stop: AbortController | null = null;
@@ -114,7 +121,11 @@ export class Sounds {
   private request<T>(msg: Uint8Array, want: (d: Exclude<ReturnType<typeof readDump>, null | string>) => T | undefined, type: number, ms = REPLY_MS): Promise<T> {
     const port = this.m.session?.port;
     if (!port) return Promise.reject(new NotTaken("Not connected."));
+    const stop = this.stop?.signal;
+    if (stop?.aborted) return Promise.reject(new Stopped(STOP));
     return new Promise((ok, no) => {
+      const abort = () => end(() => no(new Stopped(STOP)));
+      stop?.addEventListener("abort", abort, { once: true });
       const off = port.listen((x) => {
         if (this.m.echoing) return; // the port handing back what the page sent
         const d = readDump(x);
@@ -128,8 +139,12 @@ export class Sounds {
         if (r !== undefined) end(() => ok(r));
       });
       const t = setTimeout(() => end(() => no(new NotTaken("No answer from the unit. Is it switched on and running normally (not in update mode), with both cables in and the right ports chosen?"))), ms);
-      const end = (f: () => void) => (clearTimeout(t), off(), f());
-      port.send(msg);
+      const end = (f: () => void) => (clearTimeout(t), off(), stop?.removeEventListener("abort", abort), f());
+      try {
+        port.send(msg);
+      } catch (e) {
+        end(() => no(new NotTaken(`The message could not be sent: the MIDI port is gone (${e instanceof Error ? e.message : e}). Choose the ports again.`)));
+      }
     });
   }
   /** Hold the unit for a job: the panel read and the controls wait; `long`: a kit long job (screen awake, ask before closing). */
@@ -155,6 +170,20 @@ export class Sounds {
   }
   private check(where: string) {
     if (this.stop?.signal.aborted) throw new Stopped(where);
+  }
+  /** A pause in a job; Stop ends it at once. */
+  private wait(ms: number) {
+    return sleep(ms, this.stop?.signal).catch(() => {
+      throw new Stopped(STOP);
+    });
+  }
+  /** `fn`, with a Stop inside it said as `where`. */
+  private async stopSays<T>(where: string, fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (e) {
+      throw e instanceof Stopped ? new Stopped(where) : e;
+    }
   }
   private readCurrentNow() {
     return this.request(dumpRequest(DUMP.askSound, this.v), (d) => d, 0);
@@ -205,7 +234,7 @@ export class Sounds {
       if (!this.globals) await this.readGlobalsNow();
       const port = this.m.session!.port;
       for (const x of programChange(this.m.channel, n)) port.send(x);
-      await sleep(this.m.mode === "demo" ? 30 : 250);
+      await this.wait(this.m.mode === "demo" ? 30 : 250);
       const d = await this.readCurrentNow();
       this.shown = { what: `the current sound: program ${n}`, program: n, data: d.data, version: d.version, at: Date.now() };
       this.m.takeSound(d.data);
@@ -217,7 +246,7 @@ export class Sounds {
     const s = this.shown;
     if (!s) return;
     const data = s.program === null ? soundFile(s.data, s.version) : programsFile([{ program: s.program, data: s.data, version: s.version }]);
-    this.offer({ name: s.program === null ? "a-station-sound.syx" : `a-station-${s.program}.syx`, data, words: s.what });
+    this.offer({ name: s.program === null ? "a-station-sound.syx" : `a-station-${s.program}.syx`, data, words: s.what, saved: false });
   }
   /** One bank (1-4) or all four to a file: request 41 per program, one at a time, paced; Stop at any time (nothing on the unit
    *  changes either way). */
@@ -226,7 +255,7 @@ export class Sounds {
     const name = bank === "all" ? "a-station-all-banks.syx" : `a-station-bank-${bank}.syx`;
     await this.hold(bank === "all" ? "reading all 400 programs: leave the tab open" : `reading bank ${bank}: leave the tab open`, true, async () => {
       const got = await this.readMany(list);
-      this.offer({ name, data: programsFile(got), words: bank === "all" ? "all 400 programs" : `bank ${bank} (${bank}00 to ${bank}99)` });
+      this.offer({ name, data: programsFile(got), words: bank === "all" ? "all 400 programs" : `bank ${bank} (${bank}00 to ${bank}99)`, saved: false });
       this.tell({ result: `Read ${got.length} programs. Nothing on the unit changed.` });
     });
   }
@@ -234,21 +263,49 @@ export class Sounds {
     this.bulk = SOUND_GROUPS.read;
     this.tell({ total: list.length, done: 0 });
     const got: { program: number; data: Uint8Array; version: [number, number] }[] = [];
+    const where = () => `Stopped after ${got.length} of ${list.length} programs. Nothing on the unit changed; no file was made.`;
     for (const n of list) {
-      this.check(`Stopped after ${got.length} of ${list.length} programs. Nothing on the unit changed; no file was made.`);
-      const d = await this.readOne(n, true);
+      this.check(where());
+      const d = await this.stopSays(where(), () => this.readOne(n, true));
       got.push({ program: n, ...d });
       this.tell({ done: got.length });
-      await sleep(this.pace.read);
+      await this.stopSays(where(), () => this.wait(this.pace.read));
     }
     this.bulk = null;
     return got;
   }
-  /** A file the page made: kept in the list, and handed to the browser to save. */
+  /** A file the page made: kept in the list, and handed to the browser to save. A save of the same name replaces the older
+   *  one, and only the last 8 saves are kept; a backup is never replaced or dropped (each has its own name). */
   private offer(f: Made) {
-    this.made = [f, ...this.made.filter((x) => x.name !== f.name)].slice(0, 8);
-    this.m.download(f.name, f.data);
+    f.saved = this.m.download(f.name, f.data);
+    const saves = this.made.filter((x) => !x.backup && x.name !== f.name);
+    const backups = this.made.filter((x) => x.backup);
+    this.made = f.backup ? [f, ...backups, ...saves.slice(0, 8)] : [...backups, f, ...saves.slice(0, 7)];
     this.m.tell();
+  }
+  /** The owner saved `name` from the list. */
+  savedFile(name: string) {
+    const f = this.made.find((x) => x.name === name);
+    if (f && !f.saved) (f.saved = true), this.m.tell();
+  }
+  /** A backup's name: what it holds, the time, and a counter if two fall in the same second. Never one already offered. */
+  private backupName(what: string) {
+    const d = new Date(), p = (n: number) => String(n).padStart(2, "0");
+    const base = `a-station-${what}-before-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+    let name = `${base}.syx`;
+    for (let k = 2; this.made.some((x) => x.name === name); k++) name = `${base}-${k}.syx`;
+    return name;
+  }
+  /** Read what is in the unit and offer it as a backup before a store; its name. */
+  private backup(what: string, words: string, data: Uint8Array) {
+    const name = this.backupName(what);
+    this.offer({ name, data, words, backup: true, saved: false });
+    return name;
+  }
+  /** What to say about a backup's file. */
+  private keep(name: string) {
+    const f = this.made.find((x) => x.name === name);
+    return f && !f.saved ? `${name} (the browser did not save it: save it from the list on this tab now, and keep it)` : `${name} (in your downloads: keep it)`;
   }
 
   // ---- from a file
@@ -264,7 +321,7 @@ export class Sounds {
     if (!s) return;
     await this.hold("trying a sound from the file", false, async () => {
       this.m.session!.port.send(soundMessage(s.data, s.version));
-      await sleep(this.m.mode === "demo" ? 20 : 150);
+      await this.wait(this.m.mode === "demo" ? 20 : 150);
       const d = await this.readCurrentNow();
       const off = differ(d.data, afterTaking(s.data, s.version));
       this.shown = { what: "the current sound (from the file, not stored)", program: null, data: d.data, version: d.version, at: Date.now() };
@@ -293,7 +350,8 @@ export class Sounds {
     await this.readGlobalsNow();
     if (this.protect) throw new NotTaken(PROTECT_ON);
   }
-  /** Store the asked sound into its slot: memory protect checked, the slot backed up first if asked, stored, read back. */
+  /** Store the asked sound into its slot: memory protect checked, the slot read and saved to a file first (always), stored,
+   *  read back. */
   async storeSlot() {
     const a = this.ask, f = this.file;
     if (a?.kind !== "slot" || !f?.ok) return;
@@ -303,18 +361,21 @@ export class Sounds {
     await this.hold(`storing into program ${a.slot}: leave the tab open`, true, async () => {
       const msg = storeMessage(a.slot, s.data, s.version); // refuses a factory slot before anything goes out
       await this.protectOff();
-      if (this.backupFirst) {
-        this.tell({ result: `Reading program ${a.slot} first, to save it…` });
-        const old = await this.readOne(a.slot);
-        this.offer({ name: `a-station-${a.slot}-before.syx`, data: programsFile([{ program: a.slot, ...old }]), words: `program ${a.slot} as it was before the store` });
+      this.tell({ result: `Reading program ${a.slot} first, to save it…` });
+      const old = await this.stopSays("Stopped before storing: nothing was written.", () => this.readOne(a.slot));
+      const backup = this.backup(String(a.slot), `program ${a.slot} as it was before the store`, programsFile([{ program: a.slot, ...old }]));
+      this.check(`Stopped before storing: nothing was written. What was in program ${a.slot} is in ${this.keep(backup)}.`);
+      let r: number[];
+      try {
+        r = await this.storeOne(a.slot, msg, s);
+      } catch (e) {
+        throw new NotTaken(`${e instanceof Stopped ? "You stopped it after the store went out" : `It broke off after the store went out: ${e instanceof Error ? e.message : e}`} Program ${a.slot} may have been written with the file's sound, or may still hold what was there: read program ${a.slot} to see. What was there before is in ${this.keep(backup)}; to put it back, choose that file here and store it into ${a.slot}.`);
       }
-      this.check("Stopped before storing: nothing was written.");
-      const r = await this.storeOne(a.slot, msg, s);
-      if (r.length) throw new NotTaken(`Program ${a.slot} read back different from the file in ${r.length} byte${r.length === 1 ? "" : "s"} (${r.slice(0, 6).join(", ")}${r.length > 6 ? ", …" : ""}): the unit took the message but did not store it as sent. Is memory protect off? Try again.`);
-      this.tell({ result: `Stored as program ${a.slot}, and read back the same.${this.backupFirst ? ` What was there is in a-station-${a.slot}-before.syx.` : ""}` });
+      if (r.length) throw new NotTaken(`Program ${a.slot} read back different from the file in ${r.length} byte${r.length === 1 ? "" : "s"} (${r.slice(0, 6).join(", ")}${r.length > 6 ? ", …" : ""}): the unit took the message but did not store it as sent. Is memory protect off? Try again. What was there before is in ${this.keep(backup)}.`);
+      this.tell({ result: `Stored as program ${a.slot}, and read back the same. What was there is in ${this.keep(backup)}.` });
     });
   }
-  /** A whole bank of the file into bank 3 or 4: its 100 programs backed up first (always), then each stored and read back. */
+  /** A whole bank of the file into bank 3 or 4: its 100 programs backed up first, then each stored and read back. */
   async storeBank() {
     const a = this.ask, f = this.file;
     if (a?.kind !== "bank" || !f?.ok) return;
@@ -325,25 +386,41 @@ export class Sounds {
       const msgs = src.map((s, p) => storeMessage(a.to * 100 + p, s!.data, s!.version));
       await this.protectOff();
       this.tell({ result: `Backing up bank ${a.to} first…` });
-      const old = await this.readMany(Array.from({ length: 100 }, (_, p) => a.to * 100 + p));
-      const backup = `a-station-bank-${a.to}-before.syx`;
-      this.offer({ name: backup, data: programsFile(old), words: `bank ${a.to} as it was before the store` });
+      const old = await this.stopSays("Stopped while backing up: nothing was written, and no file was made.", () => this.readMany(Array.from({ length: 100 }, (_, p) => a.to * 100 + p)));
+      const backup = this.backup(`bank-${a.to}`, `bank ${a.to} as it was before the store`, programsFile(old));
       this.bulk = SOUND_GROUPS.store;
       this.tell({ result: `Storing, each program read back…`, done: 0, total: 100 });
       const wrong: number[] = [];
+      const at = (p: number) => a.to * 100 + p;
+      /** what the bank holds now, when the store broke off at program `p` (its message sent if `sent`) */
+      const where = (p: number, sent: boolean) => {
+        const file = p ? `Programs ${at(0)} to ${at(p - 1)} are the file's now${wrong.length ? ` (but ${wrong.join(", ")} read back different)` : ""}. ` : "";
+        const maybe = sent ? `Program ${at(p)} may have been written. ` : "";
+        const first = sent ? p + 1 : p;
+        const rest = first <= 99 ? `${first === 99 ? `Program ${at(99)} is` : `Programs ${at(first)} to ${at(99)} are`} as they were. ` : "";
+        return `${file}${maybe}${rest}${this.keep(backup)} holds the whole bank as it was before.`;
+      };
       for (let p = 0; p < 100; p++) {
-        this.check(p ? `Stopped: programs ${a.to}00 to ${a.to * 100 + p - 1} are the file's now, the rest are as they were. ${backup} holds the bank as it was.` : "Stopped before storing: nothing was written.");
-        if ((await this.storeOne(a.to * 100 + p, msgs[p]!, src[p]!)).length) wrong.push(a.to * 100 + p);
+        this.check(p ? `You stopped it. ${where(p, false)}` : `Stopped before storing: nothing was written. ${this.keep(backup)} holds bank ${a.to}.`);
+        let r: number[];
+        try {
+          r = await this.storeOne(at(p), msgs[p]!, src[p]!);
+        } catch (e) {
+          throw new NotTaken(`${e instanceof Stopped ? "You stopped it" : `It broke off: ${e instanceof Error ? e.message : e}`} ${where(p, true)}`);
+        }
+        if (r.length) wrong.push(at(p));
         this.tell({ done: p + 1 });
       }
-      if (wrong.length) throw new NotTaken(`${wrong.length} of 100 programs read back different from the file (${wrong.slice(0, 8).join(", ")}${wrong.length > 8 ? ", …" : ""}). ${backup} holds the bank as it was.`);
-      this.tell({ result: `Bank ${a.to} stored from bank ${a.from} of the file, all 100 read back the same. ${backup} holds it as it was.` });
+      if (wrong.length) throw new NotTaken(`${wrong.length} of 100 programs read back different from the file (${wrong.slice(0, 8).join(", ")}${wrong.length > 8 ? ", …" : ""}). ${this.keep(backup)} holds the bank as it was.`);
+      this.tell({ result: `Bank ${a.to} stored from bank ${a.from} of the file, all 100 read back the same. ${this.keep(backup)} holds it as it was.` });
     });
   }
-  /** Store one program and read it back (L4: accepted is not applied); the bytes that differ. */
+  /** Store one program and read it back (L4: accepted is not applied); the bytes that differ. Stop ends its waits. */
   private async storeOne(n: number, msg: Uint8Array, s: FileSound) {
-    this.m.session!.port.send(msg);
-    await sleep(this.pace.store);
+    const port = this.m.session?.port;
+    if (!port) throw new NotTaken("Not connected.");
+    port.send(msg);
+    await this.wait(this.pace.store);
     const back = await this.readOne(n, true);
     return differ(back.data, afterTaking(s.data, s.version));
   }

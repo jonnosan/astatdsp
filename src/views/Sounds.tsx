@@ -102,10 +102,15 @@ function ToFiles({ m }: { m: Model }) {
       </p>
       {s.made.length > 0 && (
         <ul id="made">
-          {s.made.map((f) => <li key={f.name}><Save data={f.data} name={f.name}>{f.name}</Save> <span class="dim">{f.words}, {f.data.length.toLocaleString("en")} bytes</span></li>)}
+          {s.made.map((f) => (
+            <li key={f.name} class={f.backup ? "backup" : undefined}>
+              <span onClick={() => s.savedFile(f.name)}><Save data={f.data} name={f.name}>{f.name}</Save></span> <span class="dim">{f.words}, {f.data.length.toLocaleString("en")} bytes</span>
+              {f.backup && !f.saved && <b class="bad"> Not saved yet: press it to save, and keep the file.</b>}
+            </li>
+          ))}
         </ul>
       )}
-      <p class="dim small">Each file is offered to your browser to save as it is made, and kept in this list until you leave the page.</p>
+      <p class="dim small">Each file is offered to your browser to save as it is made, and kept in this list until you leave the page. A backup made before a store is the only copy of what was there: keep the downloaded file. Each backup has its own name (the time), so none replaces another.</p>
     </div>
   );
 }
@@ -171,7 +176,7 @@ function Confirm({ m }: { m: Model }) {
       <div class="card warnbox" id="store-confirm" role="dialog" aria-label={`Store into program ${a.slot}`}>
         <p><b>Store into program {a.slot}?</b> This writes the unit's memory. The sound stored as program {a.slot} now is overwritten, and the unit keeps no names,
           so the page can't say which sound that is.</p>
-        <label><input type="checkbox" id="backup-first" checked={s.backupFirst} onChange={(e) => ((s.backupFirst = e.currentTarget.checked), m.tell())} /> read program {a.slot} and save it to a file first (a-station-{a.slot}-before.syx)</label>
+        <p id="backup-first">First the page reads program {a.slot} and saves it to a file (a-station-{a.slot}-before-, then the date and time). That file is the only copy of what was there: keep it.</p>
         <p class="row"><button class="btn main" id="store-go" onClick={() => void s.storeSlot()}>Store into {a.slot}</button><button class="btn" id="store-cancel" onClick={() => s.dismiss()}>Cancel</button></p>
         <p class="dim small">Afterwards the page reads program {a.slot} back and compares it with the file.</p>
       </div>
@@ -180,7 +185,7 @@ function Confirm({ m }: { m: Model }) {
   return (
     <div class="card warnbox" id="store-confirm" role="dialog" aria-label={`Store into bank ${a.to}`}>
       <p><b>Store bank {a.from} of the file into bank {a.to} ({a.to}00 to {a.to}99)?</b> This writes the unit's memory: all 100 programs of bank {a.to} are overwritten.</p>
-      <p>First the page reads all 100 and saves them to a file (a-station-bank-{a.to}-before.syx), then stores each program and reads it back. About {m.mode === "demo" ? "two seconds on the demo unit" : "a minute"}; leave the tab open and the unit on. Stop leaves the programs already stored as the file's and the rest as they were.</p>
+      <p>First the page reads all 100 and saves them to a file (a-station-bank-{a.to}-before-, then the date and time; the only copy of what was there: keep it), then stores each program and reads it back. About {m.mode === "demo" ? "two seconds on the demo unit" : "a minute"}; leave the tab open and the unit on. Stop leaves the programs already stored as the file's and the rest as they were.</p>
       <p class="row"><button class="btn main" id="store-go" onClick={() => void s.storeBank()}>Back up bank {a.to}, then store</button><button class="btn" id="store-cancel" onClick={() => s.dismiss()}>Cancel</button></p>
     </div>
   );

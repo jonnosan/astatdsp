@@ -60,6 +60,7 @@ export function HelpView({ m }: { m: Model }) {
         <tr><td>A reply "cut short or damaged"</td><td>Some interfaces and hubs drop long messages. Try again; then another interface or a direct cable.</td></tr>
         <tr><td>"Memory protect is on"</td><td>MODE SELECT until UTILITY is lit, press +, MODE SELECT back to PROGRAM; then Store again.</td></tr>
         <tr><td>A store "read back different"</td><td>The unit took the message but didn't keep it, most often because of memory protect. The backup file has what was there before.</td></tr>
+        <tr><td>A store "broke off" or stopped part way</td><td>The message says which programs are the file's now, which one may have been written, and which backup file holds what was there. Read that program to see what it holds; to put the old sound back, choose the backup file and store it.</td></tr>
         <tr><td>"Another tab of this page is using the unit"</td><td>Close the other tab: one tab drives a unit at a time.</td></tr>
         <tr><td>Installing went wrong</td><td>The table at the end of <Go m={m} to="Firmware">the Firmware tab</Go>.</td></tr>
       </tbody></table>
