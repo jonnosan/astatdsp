@@ -21,6 +21,7 @@ import {
   type Build, type PanelRead, type Reply,
 } from "./device.js";
 import { checkStock, demoFile, fileVersion, isDemoFile, makeFirmware, messagesOf, sendPaced, sha256 } from "./fwbridge.js";
+import { Echoes } from "./echo.js";
 import { describer } from "./meaning.js";
 import { KNOBS, NO_SELECTION, PROGRAM_BYTES, SWITCHES, mix12, mixFromLevels, switchKey, type KnobDef, type Selection } from "./params.js";
 import { Synth } from "./sound.js";
@@ -74,7 +75,10 @@ export class Model {
   ports: MidiPorts | null = null;
   session: Session | null = null;
   keys: Keys | null = null;
-  log = new Log(describer(), 24_000);
+  /** messages the port hands back (a virtual bus, a merge): logged as echoes, taken as nothing */
+  private echoes = new Echoes();
+  private echoIn = false;
+  log = new Log(describer(() => this.echoIn), 24_000);
   /** what the last ping said; null until our firmware answered */
   version: [number, number] | null = null;
   build: Build | null = null;
@@ -193,7 +197,11 @@ export class Model {
 
   private link(port: Port) {
     const s = new Session(
-      tap(port, (d, m) => this.log.add(d, m)),
+      tap(port, (d, m) => {
+        if (d === "out") this.echoes.out(m);
+        else this.echoIn = this.echoes.take(m);
+        this.log.add(d, m);
+      }),
       { message: ping.message, match: (m) => this.pinged(m) },
       TIMEOUT_MS,
     );
@@ -269,6 +277,7 @@ export class Model {
   // ---- what the unit sends by itself
 
   private heard(m: Uint8Array) {
+    if (this.echoIn) return; // our own message, handed back by the port
     const st = m[0] ?? 0;
     if ((st & 0xf0) !== 0xb0) return;
     const ch = (st & 15) + 1;

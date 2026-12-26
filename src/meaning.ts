@@ -97,7 +97,17 @@ function monitor(dir: "in" | "out", m: Uint8Array): Meaning {
   }
 }
 
-export function describer(): Describe {
+/** @param echo whether the message coming in now is the port handing back one the page sent (echo.ts) */
+export function describer(echo: () => boolean = () => false): Describe {
+  const plain = words(echo);
+  return (dir, m) => {
+    if (dir !== "in" || !echo()) return plain(dir, m);
+    const d = plain("out", m);
+    return { ...d, text: `echo of the page's own message (the port hands it back): ${d.text}`, poll: d.poll ?? false };
+  };
+}
+
+function words(_echo: () => boolean): Describe {
   const nrpnAt: Record<string, number | null> = { in: null, out: null };
   let blocks = 0;
   return (dir, m) => {
