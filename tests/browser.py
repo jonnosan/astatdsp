@@ -156,7 +156,7 @@ def voices_walk(v):
     doesn't answer (07, the unit said to be safe), and back to the stock sound."""
     v.tab("Voices (DSP)")
     check("Voices: running unknown after the connection", v.wait_text("#dsp-running", "unknown", 3))
-    check("Voices: load labelled untested", v.wait_text("#brass1", "UNTESTED ON A UNIT", 2))
+    check("Voices: load no longer labelled untested (tried on our unit)", "UNTESTED ON A UNIT" not in v.text("#brass1"))
     v.shot("voices")
     v.click("#dsp-load")
     ok = v.wait_text("#dsp-result", "brass1 runs", 15)

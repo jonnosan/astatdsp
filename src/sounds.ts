@@ -302,6 +302,16 @@ export class Sounds {
     this.offer({ name, data, words, backup: true, saved: false });
     return name;
   }
+  /** Nothing is stored until the backup's download has started: if the browser didn't start it, wait for the owner to save
+   *  it from the list (Stop leaves the unit as it was). The undo of a store must not live only in an open tab. */
+  private async backupKept(name: string) {
+    const f = this.made.find((x) => x.name === name);
+    if (!f || f.saved) return;
+    this.tell({ result: `The browser did not save the backup ${name}. Save it from the list on this tab: the store goes on once it is saved. Stop leaves the unit as it was.` });
+    await this.stopSays(`Stopped before storing: nothing was written. The backup ${name} is still in the list.`, async () => {
+      while (!f.saved) await this.wait(200);
+    });
+  }
   /** What to say about a backup's file. */
   private keep(name: string) {
     const f = this.made.find((x) => x.name === name);
@@ -364,6 +374,7 @@ export class Sounds {
       this.tell({ result: `Reading program ${a.slot} first, to save it…` });
       const old = await this.stopSays("Stopped before storing: nothing was written.", () => this.readOne(a.slot));
       const backup = this.backup(String(a.slot), `program ${a.slot} as it was before the store`, programsFile([{ program: a.slot, ...old }]));
+      await this.backupKept(backup);
       this.check(`Stopped before storing: nothing was written. What was in program ${a.slot} is in ${this.keep(backup)}.`);
       let r: number[];
       try {
@@ -388,6 +399,7 @@ export class Sounds {
       this.tell({ result: `Backing up bank ${a.to} first…` });
       const old = await this.stopSays("Stopped while backing up: nothing was written, and no file was made.", () => this.readMany(Array.from({ length: 100 }, (_, p) => a.to * 100 + p)));
       const backup = this.backup(`bank-${a.to}`, `bank ${a.to} as it was before the store`, programsFile(old));
+      await this.backupKept(backup);
       this.bulk = SOUND_GROUPS.store;
       this.tell({ result: `Storing, each program read back…`, done: 0, total: 100 });
       const wrong: number[] = [];

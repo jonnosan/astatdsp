@@ -271,7 +271,7 @@ export class Model {
         if (now.phase === "silent" && was !== "silent") this.silentSince = Date.now();
         if (now.phase === "ready") this.silentSince = null;
         if (now.phase === "ready" && was !== "ready" && this.build) void this.readSound();
-        if (now.phase === "ready" && was !== "ready" && !this.dsp.busy) this.dsp = { ...this.dsp, running: "unknown" }; // power cycled, or another unit
+        if (now.phase === "ready" && was !== "ready" && !this.dsp.busy) this.dsp = { ...this.dsp, running: "unknown", result: "", error: "", safe: false }; // and no old result beside "unknown" // power cycled, or another unit
         if (now.phase !== "ready") this.panel = null;
         was = now.phase;
         this.tell();

@@ -1,6 +1,6 @@
 /** The Sounds tab: the bytes of the stock dumps and requests, the file checks, the store's refusals, the read-back, and the
  *  flow on the demo unit (stock 2.1.02 and 3.0.05). Real timers: the demo unit answers about every 5 ms. */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StoreRefused, afterTaking, programChange, programFileMessage, programRequest, readDump, soundMessage, storeMessage } from "../src/device.js";
 import { checkFile, programsFile } from "../src/files.js";
 import { describe as describeProgram, FIELDS } from "../src/program.js";
@@ -17,6 +17,10 @@ const until = async (ok: () => boolean, ms = 8000) => {
     await new Promise((r) => setTimeout(r, 10));
   }
 };
+// the browser starts every download, unless a test says not (tests run with no document)
+beforeEach(() => void vi.spyOn(Model.prototype, "download").mockReturnValue(true));
+afterEach(() => vi.restoreAllMocks());
+
 const sound = (x = 1) => Uint8Array.from({ length: 128 }, (_, i) => (i * x) & 0x7f);
 
 describe("the stock dumps' bytes", () => {
@@ -404,16 +408,23 @@ describe("backups before a store", () => {
     const s = m.sounds;
     await until(() => s.why === "");
     s.chooseFile("b.syx", programFileMessage(345, sound(9), V));
+    vi.spyOn(Model.prototype, "download").mockReturnValue(false); // the browser blocks the download
     for (let k = 0; k < 2; k++) {
       s.askSlot(0, 345);
-      await s.storeSlot();
+      const going = s.storeSlot();
+      // nothing is stored until the backup is saved from the list
+      await until(() => /The browser did not save the backup/.test(s.result));
+      const pending = s.made.find((f) => f.backup && !f.saved)!;
+      await new Promise((r) => setTimeout(r, 300));
+      expect(s.result).toMatch(/store goes on once it is saved/);
+      s.savedFile(pending.name);
+      await going;
       expect(s.error).toBe("");
+      expect(s.result).toMatch(/Stored as program 345/);
     }
     const names = s.made.filter((f) => f.backup).map((f) => f.name);
     expect(names.length).toBe(2);
     expect(new Set(names).size).toBe(2);
-    // no document here, so the download could not start: the result says so, and the backup stays offered
-    expect(s.result).toMatch(/the browser did not save it: save it from the list on this tab now, and keep it/);
     for (let k = 0; k < 10; k++) await s.readProgram(410), s.saveShown();
     await s.saveBank(3);
     expect(s.made.filter((f) => f.backup).map((f) => f.name)).toEqual(names);
