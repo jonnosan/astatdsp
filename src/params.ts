@@ -46,7 +46,10 @@ export const curve = {
   cutoff: (v: number) => exp(5, 24000, v),
   attack: (v: number) => exp(0.00025, 20, v),
   time: (v: number) => exp(0.001, 20, v),
-  lfoHz: (v: number) => exp(0.05, 1000, v),
+  /** LFO speed (free) to Hz, as the OS computes it: x = 0x4700 + 2/3 of the value in 1/1024 octaves, a 2^(x/1024) with a
+   *  straight-line mantissa, faded to 0 below 32; the DSP adds the word to a 24-bit phase 3038.19 times a second (Fs / 16).
+   *  Worked out from the firmware and measured on our unit at 50, 70 and 90 (1.4, 4.8, 15.1 Hz), 26 Dec 2026. */
+  lfoHz: (v: number) => lfoWord(v) * (48611.1 / 16) / 2 ** 24,
   lfoDelay: (v: number) => (5 * v) / 127,
   porta: (v: number) => (v === 0 ? 0 : exp(0.005, 5, v)),
   semis: (v: number) => Math.max(-12, Math.min(12, v - 64)),
@@ -63,7 +66,7 @@ const oscPrint = (base: number) => (s: Selection) => `CC ${base + 8 * s.osc}`;
 export const KNOBS: KnobDef[] = [
   { id: "volume", label: "volume", section: "master", slot: 0, key: () => "cc7", print: () => "CC 7", say: (v) => (v === 0 ? "silent" : pct(v)) },
   { id: "porta", label: "porta/data", section: "master", slot: 1, key: () => "cc5", print: () => "CC 5", say: (v) => (v === 0 ? "no glide" : `glide ≈ ${secs(curve.porta(v))}`) },
-  { id: "lfoSpeed", label: "speed", section: "lfo", slot: 2, key: (s) => ccAt(s.lfo ? 83 : 80), print: (s) => `CC ${s.lfo ? 83 : 80}`, say: (v) => `≈ ${hz(curve.lfoHz(v))}`, follows: "lfo select" },
+  { id: "lfoSpeed", label: "speed", section: "lfo", slot: 2, key: (s) => ccAt(s.lfo ? 83 : 80), print: (s) => `CC ${s.lfo ? 83 : 80}`, say: (v) => (v === 0 ? "stopped (0 Hz)" : hz(curve.lfoHz(v))), follows: "lfo select" },
   { id: "lfoDelay", label: "delay", section: "lfo", slot: 3, key: (s) => ccAt(s.lfo ? 85 : 82), print: (s) => `CC ${s.lfo ? 85 : 82}`, say: (v) => (v === 0 ? "no delay" : `fades in over ≈ ${secs(curve.lfoDelay(v))}`), follows: "lfo select" },
   { id: "semitone", label: "semitone", section: "osc", slot: 4, key: osc(40), print: oscPrint(40), say: (v) => `${curve.semis(v) > 0 ? "+" : ""}${curve.semis(v)} semitones`, follows: "osc select" },
   { id: "detune", label: "detune", section: "osc", slot: 5, key: osc(41), print: oscPrint(41), say: (v) => `${curve.cents(v) > 0 ? "+" : ""}${curve.cents(v)} cents`, follows: "osc select" },
@@ -144,4 +147,14 @@ export function factoryName(program: number): string | null {
   if (digit === 8) return high ? `SFX${n}` : `Motion${n}`;
   if (digit === 9) return high ? (tens <= 7 ? `Vocoder${tens - 4}` : tens === 8 ? "Ex Aud Trig" : "Ex Aud to FX") : `FM${n}`;
   return `${CATEGORY[digit]}${high ? n + 15 : n + 10}`;
+}
+
+/** The 24-bit rate word the OS sends the DSP for an LFO speed value 0..127 (free-running). */
+export function lfoWord(v: number): number {
+  const s = Math.max(0, Math.min(127, Math.round(v)));
+  const x = 0x4700 + Math.floor((s * 128 * 0xaaab) / 65536);
+  const sh = (x >> 10) - 11, m = 0x400 | (x & 0x3ff);
+  const e = sh >= 0 ? m * 2 ** sh : Math.floor(m / 2 ** -sh);
+  const er1 = 2 * Math.floor((e * (Math.min(s, 32) << 10)) / 65536);
+  return Math.floor(er1 / 256);
 }

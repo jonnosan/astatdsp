@@ -84,7 +84,7 @@ add(69, "Envelopes", "mod sustain", cc(116), pct);
 add(70, "Envelopes", "mod release", cc(117), (v) => `≈ ${secs(curve.time(v))}`);
 add(71, "Unknown", "byte 71", cc(113), (v) => `${v} (the manual leaves it for later; unknown)`);
 for (let l = 0; l < 2; l++) {
-  add(72 + 3 * l, "LFOs", `LFO ${l + 1} speed`, cc(80 + 3 * l), (v) => `≈ ${hz(curve.lfoHz(v))}`);
+  add(72 + 3 * l, "LFOs", `LFO ${l + 1} speed`, cc(80 + 3 * l), (v) => (v === 0 ? "stopped (0 Hz)" : hz(curve.lfoHz(v))));  // the OS's own arithmetic (params.ts lfoWord), measured
   add(73 + 3 * l, "LFOs", `LFO ${l + 1} sync`, cc(81 + 3 * l), free("32nd triplet … 12 bars", 34));
   add(74 + 3 * l, "LFOs", `LFO ${l + 1} delay`, cc(82 + 3 * l), (v) => (v === 0 ? "none" : `fades in over ≈ ${secs(curve.lfoDelay(v))}`));
   add(78, "LFOs", `LFO ${l + 1} delay multi`, cc(78), onOff, [l, 1]);
