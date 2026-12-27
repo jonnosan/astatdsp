@@ -23,7 +23,7 @@
  *  Replies come after one loop of 5 ms plus the bytes' time at 31,250 baud, roughly as a DIN cable would bring them. */
 import { Simulator } from "jtx-panel-kit/core/simulator";
 import { DUMP, GLOBAL, HEAD, KEY, MON, OP, PANEL_BYTES, afterTaking, b7, nibbles, u7, unNibble } from "./device.js";
-import { KNOBS, NO_SELECTION, PROGRAM_BYTES, SWITCHES, knobBySlot, mix12, mixFromLevels, switchById, switchKey, type KnobDef, type Selection } from "./params.js";
+import { KNOBS, NO_SELECTION, PROGRAM_BYTES, SWITCHES, curve, knobBySlot, mix12, mixFromLevels, switchById, switchKey, type KnobDef, type Selection } from "./params.js";
 import { charOf as charOfSeg, segmentsOf } from "./segments.js";
 import type { Patch, Synth } from "./sound.js";
 import { BRASS1 } from "./dsp/brass1.js";
@@ -316,9 +316,10 @@ export class DemoUnit extends Simulator implements Patch {
     d[7] = d[9] = d[13] = b;
     d[10] = a & 0x80;
     d[11] = b & 0x80;
+    if ((this.ms * curve.lfoHz(this.values.get(this.selection.lfo ? "cc83" : "cc80") ?? 0)) % 1000 < 500) d[14] = 2;
     d[22] = this.pbdr();
     d[24] = Math.floor(this.program / 100) << 5;
-    d[26] = this.pbdr();
+    d[26] = this.pbdr() & ~4; // MIDI TX CH: this answer is being sent
     d[27] = this.mode;
     return d;
   }

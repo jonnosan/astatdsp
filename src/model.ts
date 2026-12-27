@@ -655,6 +655,8 @@ export class Model {
     else key = `cc${n}`;
     if (Date.now() - (this.setAt.get(key) ?? 0) < HOLD_MS) return;
     this.setValue(key, v, "unit");
+    // one knob for two LFOs: which one it sets is known only by what it sends, and the page shows that one
+    if (n === 80 || n === 82 || n === 83 || n === 85) this.switches.set("lfoSelect", n >= 83 ? 1 : 0);
     if (n === 72 || n === 73) this.setValue("mix12", mixFromLevels(this.values.get("cc72") ?? 0, this.values.get("cc73") ?? 0), "unit");
     const k = KNOBS.find((x) => x.key(this.selection) === key) ?? (n === 72 || n === 73 ? KNOBS.find((x) => x.id === "mix12") : undefined);
     if (k) this.touch(k, "unit");
