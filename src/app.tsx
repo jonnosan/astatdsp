@@ -198,6 +198,10 @@ function BrokeOff({ m }: { m: Model }) {
         <p class="note bar-note" id="job-elsewhere">Another tab of this page is running a job in this browser ({m.jobsElsewhere.join(", ")}): leave that tab open until it ends. This tab says so if it breaks off.</p>
       )}
       <StoreBrokeOff m={m} />
+      {m.fwBrokeOffWaiting && (
+        <p class="warn bar-note" id="fw-broke-off-waiting">A firmware send broke off (the tab was closed or reloaded during it), and it may have reached its end. Look at the unit: <b>tn oF</b> means it was written, or is being written; wait for it before you switch off. A percentage that stays for half a minute means the send stopped part-way: nothing was written, and it is safe to switch off. Then switch it on with no key held, and press It is back on (step 7) and Ask the unit (step 8).{" "}
+          <button class="btn small" onClick={() => m.go("Firmware")}>Firmware</button></p>
+      )}
       {m.fwBrokeOff && (
         <p class="warn bar-note" id="fw-broke-off">A firmware send broke off before it finished (the tab was closed or reloaded, or another unit was started, during it). A send that stops part-way writes nothing: the unit still has its old OS. Switch it off, and on again with no key held; then press It is back on (step 7) and Ask the unit (step 8). After that, start again from update mode.{" "}
           <button class="btn small" id="fw-broke-off-mode" onClick={() => m.fwGo("restart") && m.go("Firmware")}>Firmware, step 7</button>{" "}

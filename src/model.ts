@@ -366,9 +366,13 @@ export class Model {
   }
   /** a firmware send broke off */
   get fwBrokeOff(): boolean {
-    // never while your unit may be writing its flash: the words say to switch it off (the after-send wait says what to do)
+    // never while your unit may be writing its flash: these words say to switch it off (fwBrokeOffWaiting has the words then)
     if (this.unitState.get()?.phase === "after-send") return false;
     return !!this.seen("fw").broke;
+  }
+  /** a send broke off while the record still says your unit may be writing its flash: said without advice to switch off */
+  get fwBrokeOffWaiting(): boolean {
+    return this.unitState.get()?.phase === "after-send" && !!this.seen("fw").broke;
   }
   /** a store broke off: which slot or bank, and how far it got */
   get storeBrokeOff(): Mark | null {

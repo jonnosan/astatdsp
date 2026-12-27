@@ -35,6 +35,7 @@ it("a send cut by closing the tab, then a whole file from a new tab: no 'switch 
   // the record says the unit may be writing: the after-send wait speaks, not the banner that says to switch it off
   expect(b.unitRecord?.phase).toBe("after-send");
   expect(b.fwBrokeOff).toBe(false);
+  expect(b.fwBrokeOffWaiting).toBe(true); // the broke-off is still said, without advice to switch off
   r.u.switchOn();
   b.fwGo("restart");
   b.backOn();
@@ -44,6 +45,7 @@ it("a send cut by closing the tab, then a whole file from a new tab: no 'switch 
   const sending = b.sendFile();
   await until(() => b.fw.done >= 3);
   expect(b.fwBrokeOff).toBe(false); // superseded by this send
+  expect(b.fwBrokeOffWaiting).toBe(false);
   await sending;
   expect([b.fw.result, b.fw.step, b.unitRecord?.phase]).toEqual(["sent", "restart", "after-send"]);
   expect(b.fwBrokeOff).toBe(false);
