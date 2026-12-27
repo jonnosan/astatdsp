@@ -1,46 +1,22 @@
-/* The Drum Station page's look (dstatdsp), with the A-Station's blue as the one accent (the agreed mock-up). The unit's own red
-   display and lights are the brightest things on the page (G4). */
-:root{--bg:#14161a;--card:#1d2026;--line:#333844;--text:#e8e6e1;--dim:#8b909b;--acc:#4d8dff;--red:#ff2a2a;--ok:#4c4;--bad:#e66;--warn:#c9a227}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,sans-serif}
-header,nav,main,footer,.bar,.foot,#readout,.demobox,#silent,.note{max-width:1400px;margin-left:auto;margin-right:auto}
-header{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:8px 16px}
-header h1{font-size:19px;margin:0}.mark{color:var(--acc);margin-right:6px}
-h2.name{font-size:30px;margin:12px 0 0}h2{font-size:17px;margin:6px 0 8px}p.lead{font-size:20px;font-weight:600;margin:6px 0 8px}
-h3{font-size:13px;margin:0 0 8px;color:var(--acc);text-transform:uppercase;letter-spacing:.06em}
-main{padding:8px 16px}
-button,select,.btn{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer;text-decoration:none;display:inline-block}
-button.on,.btn.main{border-color:var(--acc);color:var(--acc)}button:disabled{opacity:.45;cursor:default}
-.btn.small,button.small{padding:3px 9px;font-size:13px}
-nav{padding:6px 16px}.tabs{display:flex;gap:6px;flex-wrap:wrap}
-.skip{position:absolute;left:16px;top:-60px;z-index:10;background:var(--card);color:var(--acc);padding:8px 12px;border:1px solid var(--acc);border-radius:6px}.skip:focus{top:8px}
-main:focus,[tabindex="-1"]:focus{outline:none}
-:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-nav.steps{padding:0;margin:8px 0}nav.steps button{font-size:13px}
+@import "jtx-panel-kit/style/base.css";
+/* What is the A-Station's own: its blue, its red display and lights (the brightest things on the page, G4), its drawn front, the keyboard, the
+   demo box, the bar of a running job, and the Sounds tables. The names on the left are what this page's rules were written with. */
+:root{--accent:#4d8dff;--onaccent:#04122e;--acc:var(--accent);--card:var(--raised);--dim:var(--mute);--red:#ff2a2a;--ok:var(--good)}
+.mark{color:var(--accent)}.page{padding-top:6px;gap:8px}.page>.face{min-width:0}header{min-height:54px;padding-block:4px}
+.keystrip{max-width:1440px;margin:0 auto}.notes>:not(:empty){margin-top:8px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px}
 .grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}.grid .card{margin:0}
-.three{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin:14px 0}.three .card{margin:0}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .dim{color:var(--dim)}.small{font-size:13px}.mono,code{font-family:ui-monospace,monospace;font-size:13px;overflow-wrap:anywhere}
-.status{display:inline-flex;gap:8px;align-items:center}.status.busy{color:var(--warn)}
-.dot{width:11px;height:11px;border-radius:50%;background:#666;display:inline-block}.dot.on{background:var(--ok)}.dot.bad{background:var(--bad)}
 .note{background:#20242c;border-left:3px solid var(--acc);padding:10px 14px;border-radius:6px;margin-top:8px;margin-bottom:8px}
 .ok{border-left:3px solid var(--ok);padding:6px 12px;background:#1b261d;border-radius:6px}
 .bad{border-left:3px solid var(--bad);padding:6px 12px;background:#2a1c1c;border-radius:6px}
 .warn{border-left:3px solid var(--warn);padding:6px 12px;background:#29251a;border-radius:6px}
 .warnbox{border-color:#6b4a2a}
-.untested{font-size:11px;border:1px solid var(--warn);color:var(--warn);border-radius:4px;padding:0 5px;margin-left:6px;text-transform:uppercase;vertical-align:middle;letter-spacing:.03em}
-table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
-ul,ol{padding-left:22px}li{margin:4px 0}
-a{color:var(--acc)}
 .hidden{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
-label.btn:focus-within{outline:2px solid var(--acc)}
-progress{width:100%;height:14px;accent-color:var(--acc)}
 .lcd{font:700 30px/1 ui-monospace,monospace;color:var(--red);background:#000;border-radius:6px;padding:4px 10px;min-width:64px;text-align:center;letter-spacing:.1em;text-shadow:0 0 8px #ff2a2a88}
-.bar{padding:0 16px}.ports{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.ports p{margin:0}.pick{display:flex;gap:6px;align-items:center}
+.bar{padding:0 16px}.ports{max-width:none;display:flex;gap:10px;flex-wrap:wrap;align-items:center}.ports p{margin:0}.pick{display:flex;gap:6px;align-items:center}
 .demobox{border-color:#3b4a6a;margin-top:6px}
 #readout{padding:6px 16px;min-height:34px;font-size:16px}
-footer.links,.foot{padding:10px 16px}footer.links{border-top:1px solid var(--line);margin-top:16px}
 .help h2{margin-top:18px}
 /* the panel */
 .facewrap{overflow-x:auto;padding:0 16px;margin:0 auto}.facewrap.two{max-width:1440px}.facewrap.one{max-width:2700px}
@@ -66,27 +42,18 @@ svg.face .print{pointer-events:none;font-family:system-ui,sans-serif}
 .keys{overflow-x:auto;max-width:100%;display:flex;flex-wrap:wrap;align-items:center;column-gap:20px}.keys>.row{flex:0 1 330px;margin:4px 0}.keys>.keyboard{flex:none}
 .keyboard{position:relative;height:130px;margin:10px 0}
 .keys.compact .keyboard{height:92px;margin:6px 0}
-.strip{max-width:1440px;margin:0 auto;padding:0 16px}
 .pk{position:absolute;top:0;padding:0;border-radius:0 0 5px 5px;touch-action:none;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font:600 12px/1.1 system-ui,sans-serif}
 .pk.white{width:40px;height:126px;background:#e9e7e2;border:1px solid #777;color:#333}.pk.black{width:26px;height:78px;background:#111;border:1px solid #444;z-index:1;color:#ccc}
 .keys.compact .pk.white{height:90px}.keys.compact .pk.black{height:56px}
 .pk-key{padding-bottom:4px}.pk-name{font-size:10px;font-weight:500;padding-bottom:3px}
 .pk.on{background:var(--acc)!important;color:#fff}
-/* the log (the kit's LogView) */
-.muted{color:var(--dim)}
-ol.log{list-style:none;padding:0;margin:8px 0;font-size:13px}
-ol.log li{display:grid;grid-template-columns:7.5em 1.2em minmax(0,1fr) minmax(0,auto);gap:4px 10px;align-items:baseline;border-bottom:1px solid var(--line);padding:3px 0;margin:0}
-ol.log time,ol.log code{font-family:ui-monospace,monospace;color:var(--dim);font-size:12px}ol.log code{overflow-wrap:anywhere}
-ol.log li.in b{color:var(--ok)}ol.log li.out b{color:var(--acc)}
-@media (max-width:600px){ol.log li{grid-template-columns:6.5em 1.2em minmax(0,1fr)}ol.log code{grid-column:1/-1}}
 /* a job's state, kept in sight while the tab is scrolled */
 .jobbar{position:fixed;left:0;right:0;bottom:0;z-index:3;max-width:1400px;margin:0 auto;max-height:40vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-bottom:0;border-radius:8px 8px 0 0;padding:4px 12px;font-size:14px;line-height:1.35;box-shadow:0 -4px 14px #0008}
 .jobbar p{margin:2px 0}.jobbar .row{gap:4px 10px}.jobbar progress{flex:1 1 120px}
 @media (max-width:600px){.jobbar{font-size:13px;line-height:1.3;padding:3px 10px;max-height:30vh}}
 .ask{border-width:2px}
 .ask,.bar-note{max-width:1400px;margin:8px max(16px,calc((100% - 1400px) / 2))}
-details>summary{cursor:pointer;margin:6px 0 2px}
-@media (max-width:600px){header h1{font-size:16px}.lcd{font-size:24px}}
+@media (max-width:600px){.lcd{font-size:24px}}
 /* the Sounds tab */
 #shown .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
 #shown td.via{white-space:nowrap;overflow-wrap:normal;width:1%}

@@ -68,7 +68,8 @@ export function request(op: number, addr = 0, payload: ArrayLike<number> = [], n
 export const PANEL_BYTES = 31;
 /** The panel's state as op 07 reads it: RAM 0xFFFD20 to 0xFFFD39, the LED port, the mode and menu bytes. */
 export interface PanelRead {
-  /** 0xFFFD20.. (26 bytes): the live digits are at 12 and 13, the dot overlays at 10 and 11, the PROGRAM blink at 24 */
+  /** 0xFFFD20.. (26 bytes): the live digits are at 12 and 13, the dot overlays at 10 and 11, the light under the LFO speed knob at 14 (bit 1), the
+   *  PROGRAM blink at 24 */
   ram: Uint8Array;
   /** the LED port, active low: bit 0 PROGRAM, 1 MIDI RX CH, 2 MIDI TX CH, 3 UTILITY, 4 SAVE, 6 FUNCTION */
   pbdr: number;
@@ -78,6 +79,10 @@ export interface PanelRead {
   b120: number;
   menu: number;
 }
+/** Is a light on? MIDI TX CH also flashes whenever the unit sends, and the reply that reads it is itself sent: the port always has it lit. So that
+ *  one goes by the mode (our A-Station, 27 Dec 2026). */
+export const ledLit = (p: PanelRead | null, bit: number) => !!p && (bit === 2 ? p.mode === 2 : ((p.pbdr >> bit) & 1) === 0);
+export const lfoLit = (p: PanelRead | null) => !!p && ((p.ram[14] ?? 0) & 2) !== 0;
 export type Reply =
   | { op: 0; version: [number, number]; tag: string }
   | { op: 1; addr: number; data: Uint8Array }

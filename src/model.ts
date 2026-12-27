@@ -13,14 +13,14 @@
  *    real unit connected in the driving tab. While it is set nothing reaches a real unit but the firmware send at step 6 (and
  *    the ping Ask the unit leads with, once it has ended the record). */
 import { useEffect, useReducer } from "preact/hooks";
-import { guardJobs } from "../kit/src/core/guards.js";
-import { Keys, keyRules } from "../kit/src/core/keys.js";
-import { Log } from "../kit/src/core/log.js";
-import { MidiPorts, midiSupport, requestMidi, type MidiSupport } from "../kit/src/core/midi.js";
-import { Poller } from "../kit/src/core/poller.js";
-import { tap, type Port } from "../kit/src/core/port.js";
-import type { Report } from "../kit/src/core/report.js";
-import { NoAnswer, Refused, Session, type Exchange } from "../kit/src/core/session.js";
+import { guardJobs } from "jtx-panel-kit/core/guards";
+import { Keys, keyRules } from "jtx-panel-kit/core/keys";
+import { Log } from "jtx-panel-kit/core/log";
+import { MidiPorts, midiSupport, requestMidi, type MidiSupport } from "jtx-panel-kit/core/midi";
+import { Poller } from "jtx-panel-kit/core/poller";
+import { tap, type Port } from "jtx-panel-kit/core/port";
+import type { Report } from "jtx-panel-kit/core/report";
+import { NoAnswer, Refused, Session, type Exchange } from "jtx-panel-kit/core/session";
 import {
   DSP_TIMEOUT_MS, DUMP, GLOBAL, OP, STAGE_PIECE, STAGING, TIMEOUT_MS, allNotesOff, buildOf, cc, dumpData, dumpRequest, gateRequest, keyEvent, knobReading,
   loadRequest, noteOff, noteOn, nrpn, pieceSum, ping, replyTo, stagePiece, stockRequest,
@@ -53,6 +53,8 @@ const REC_STEPS = new Set<string>(["mode", "send", "restart", "check", "trouble"
 export const LEAVE_QUIET_WHY = "Your unit may be in update mode (steps 5 and 6), where it must hear nothing but the file, so the page sends it nothing: steps 1 to 4 and Going back wait. Two ways out, with your unit connected in this tab: say so at step 5 (\"It isn't in update mode: use it normally\"), or press Ask the unit at step 8. The file can be made at step 6.";
 /** The same after a firmware send to your unit: it may still be in update mode or writing its flash. */
 export const LEAVE_AFTER_WHY = "Your unit may still be in update mode or writing its flash after the firmware send, so the page sends it nothing: steps 1 to 4 and Going back wait. The way out, with your unit connected in this tab: It is back on at step 7, then Ask the unit at step 8.";
+/** After a send to your unit that was stopped or broke off: nothing was written, and it is still in update mode. */
+export const LEAVE_CUT_WHY = "The send didn't go through, so nothing was written: your unit still has its old OS. It is in update mode, where it must hear nothing but the file, so the page sends it nothing: steps 1 to 4 and Going back wait. Two ways on: switch it off and hold SELECT (mode) to start again from step 5; or switch it off and on with no key held, press It is back on at step 6, then Ask the unit at step 8.";
 /** Why nothing goes to your unit while its record is set (D2). */
 /** The demo unit's own quiet before a send: its steps 1 to 4 wait too. */
 export const LEAVE_DEMO_WHY = "The demo unit may be in update mode (steps 5 and 6), where it must hear nothing but the file, so the page stays quiet: steps 1 to 4 and Going back wait. If it isn't in update mode, say so at step 5 (\"It isn't in update mode: use it normally\"). The file can be made at step 6.";
@@ -208,12 +210,32 @@ export class Model {
   private quietEnd: (() => void) | null = null;
   /** whether the quiet's reason is the after-send wait's (a long job: the tab asks before closing) */
   private quietJob = false;
+  private quietWhy = "";
+  private asked = 0;
   /** the demo unit's own update-mode quiet, in this tab's memory only (a fresh demo unit is not in update mode) */
   private demoQuiet = false;
   /** a Connect under way (from taking the lock to opening the ports): another tab may not take the unit over meanwhile */
   private connecting = false;
   /** this tab's last firmware send: "part" once one stopped part-way (the unit wrote nothing: update mode again) */
   private lastSend: "none" | "running" | "whole" | "part" = "none";
+  /** what the last send, its count and its outcome were about: the demo unit or a real one */
+  private lastSendDemo: boolean | null = null;
+  /** the record (`since`) under which this tab's send to the real unit was cut off */
+  private cutSince: number | null = null;
+  /** This tab's last send to your unit didn't go through, and nothing has been sent to it since by any tab: nothing was written, and it is safe to switch
+   *  off. Never while the record says that a whole file went out: then it may be writing its flash. */
+  private get realCut(): boolean {
+    const rec = this.unitState.get();
+    return this.lastSend === "part" && this.lastSendDemo === false && rec?.phase === "update-mode" && rec.since === this.cutSince;
+  }
+  /** The same of the unit that is here now, the demo unit or yours. */
+  get cut(): boolean {
+    return this.mode === "demo" ? this.lastSend === "part" && this.lastSendDemo === true : this.realCut;
+  }
+  /** step 8 was reached after such a send: the unit should still show its old OS */
+  cutBefore = false;
+  /** all of the file went out in the last send */
+  whole = false;
   private syncing = false;
   /** a port recheck came during a DSP job: the answer after it is not a new unit, and the job's result stays (D4) */
   private dspKept = false;
@@ -253,6 +275,7 @@ export class Model {
   /** Why the firmware steps outside 5 to 8 wait just now (the real unit's record, or the demo unit's own quiet), or "". */
   get stepsWhy(): string {
     const r = this.unitState.get();
+    if (r && this.realCut) return LEAVE_CUT_WHY;
     if (r) return r.phase === "after-send" ? LEAVE_AFTER_WHY : LEAVE_QUIET_WHY;
     return this.isQuiet && !this.fw.afterSend ? LEAVE_DEMO_WHY : "";
   }
@@ -312,15 +335,8 @@ export class Model {
     if (this.owedOff.size && !this.flushing && this.offsGo) this.flushOffs();
     for (const e of [...this.ears]) e();
   }
-  /** Another tab; `push`: a new entry in the browser's history, so that Back comes back here (not from Back itself). */
-  go(tab: Tab, push = true) {
-    if (push && tab !== this.tab && typeof history !== "undefined" && typeof location !== "undefined") {
-      try {
-        history.pushState(null, "", `#${tabSlug(tab)}`);
-      } catch {
-        /* not kept in the history: Back leaves the page, as before */
-      }
-    }
+  /** Another tab. The address and Back are the frame's (the kit's Shell). */
+  go(tab: Tab) {
     this.tab = tab;
     this.tell();
   }
@@ -376,7 +392,7 @@ export class Model {
    *  after-send wait, whose reason is a long job's too (so that the tab asks before closing). */
   get jobHolds(): string | null {
     const j = this.session?.busy.holds("job") ?? null;
-    return j === QUIET_AFTER ? null : j;
+    return j === QUIET_AFTER || j === QUIET ? null : j;
   }
   /** What runs on the unit now, in words, or "": a long job, a DSP job, a firmware send, or a Sounds job (a read, a choice, a
    *  sound tried). */
@@ -491,6 +507,9 @@ export class Model {
   }
 
   private link(port: Port) {
+    // the outcome of a send belongs to the kind of unit it went to: never beside the other's
+    if (this.lastSendDemo !== null && this.lastSendDemo !== (this.mode === "demo") && this.fw.result) this.fw = { ...this.fw, result: "", error: "", done: 0, total: 0, msLeft: 0 };
+    if (this.lastSendDemo !== (this.mode === "demo")) this.cutBefore = this.whole = false;
     this.echoes.reset();
     const tapped = tap(port, (d, m) => {
       if (d === "out") this.echoes.out(m);
@@ -510,7 +529,7 @@ export class Model {
       listen: (fn) => tapped.listen(fn),
       close: () => tapped.close(),
     };
-    const s = new Session(gated, { message: ping.message, match: (m) => this.pinged(m) }, TIMEOUT_MS);
+    const s = new Session(gated, { message: ping.message, match: (m) => this.pinged(m) }, TIMEOUT_MS, undefined, { ownOnly: true }); // a unit in update mode must hear nothing but the file
     this.session = s;
     this.keys = new Keys(s, {
       down: (x, c) => this.keyJob(x, c, true),
@@ -636,6 +655,8 @@ export class Model {
     else key = `cc${n}`;
     if (Date.now() - (this.setAt.get(key) ?? 0) < HOLD_MS) return;
     this.setValue(key, v, "unit");
+    // one knob for two LFOs: which one it sets is known only by what it sends, and the page shows that one
+    if (n === 80 || n === 82 || n === 83 || n === 85) this.switches.set("lfoSelect", n >= 83 ? 1 : 0);
     if (n === 72 || n === 73) this.setValue("mix12", mixFromLevels(this.values.get("cc72") ?? 0, this.values.get("cc73") ?? 0), "unit");
     const k = KNOBS.find((x) => x.key(this.selection) === key) ?? (n === 72 || n === 73 ? KNOBS.find((x) => x.id === "mix12") : undefined);
     if (k) this.touch(k, "unit");
@@ -848,14 +869,16 @@ export class Model {
    *  then until Ask the unit, step 8 too. Update mode is not begun while a job runs, here or on your unit in another tab. */
   fwStepWhy(step: FwStep): string {
     if (this.fw.busy === "sending") return step === "send" ? "" : "Not while the firmware is sent: Stop it first, or wait until it has ended.";
+    if (this.fw.busy === "asking" && step !== this.fw.step) return "Not now: the page is asking the unit. It takes a few seconds.";
     if (this.fw.busy && this.isQuiet && !QUIET_STEPS.has(step)) return `Not now: ${this.fw.busy}`;
     const rec = this.unitState.get();
+    if (rec && !REC_STEPS.has(step) && this.realCut) return LEAVE_CUT_WHY;
     if (rec && !REC_STEPS.has(step)) return rec.phase === "after-send" ? LEAVE_AFTER_WHY : LEAVE_QUIET_WHY;
     const after = this.fw.afterSend;
     if (after && !(QUIET_STEPS.has(step) || step === "trouble" || (step === "check" && after === "back"))) {
       return step === "check" ? "Press \"It is back on\" in step 7 once the unit has restarted." : "The unit may still be in update mode or writing its flash, so the page stays quiet until you press \"Ask the unit\" in step 8. Steps 5 to 7 and Nothing happens? are open meanwhile.";
     }
-    // before a send: the demo unit may be at SE nd, where anything but the file spoils the update. Out only by the owner's word
+    // before a send: the demo unit may be at SE nd, where nothing but the file goes out (the real one ignored a ping there once; that isn't leaned on). Out only by the owner's word
     if (!after && !this.quietFor(step) && this.isQuiet) return LEAVE_DEMO_WHY;
     if (this.quietFor(step) && !this.isQuiet && !rec) {
       // D2: with the storage refusing, a record set here would never reach the tab that has your unit
@@ -871,9 +894,11 @@ export class Model {
   fwStepRefused(step: FwStep): boolean {
     return !!this.fwStepWhy(step);
   }
-  /** Step 7's It is back on: the owner says the unit has restarted. Step 8 then, still quiet until Ask the unit. */
+  /** Step 7's It is back on: the owner says the unit has restarted; also at step 6 after a send that didn't go through, which wrote nothing. Step 8 then,
+   *  still quiet until Ask the unit. */
   backOn(): boolean {
-    if (this.fw.step !== "restart" || this.fw.busy) return false;
+    if (!(this.fw.step === "restart" || (this.fw.step === "send" && ["stopped", "failed"].includes(this.fw.result))) || this.fw.busy) return false;
+    this.cutBefore = this.cut;
     this.fw = { ...this.fw, step: "check", error: "", afterSend: this.fw.afterSend ? "back" : "" };
     if (this.mode === "demo") this.demoQuiet = this.quietFor("check");
     else this.noteUnit();
@@ -933,9 +958,12 @@ export class Model {
    *  the page held are forgotten when the wait begins: the unit restarts into update mode, so there is nothing to let go. */
   private quiet(on: boolean, job: boolean) {
     const s = this.session;
-    if (on && s && (!this.quietEnd || this.quietJob !== job)) {
+    // a send that was cut off never leads to a flash write: it isn't said then
+    const why = job && !this.cut ? QUIET_AFTER : QUIET;
+    if (on && s && (!this.quietEnd || this.quietJob !== job || this.quietWhy !== why)) {
       const was = this.quietEnd, wasJob = !!was && this.quietJob;
-      this.quietEnd = s.busy.begin(job ? QUIET_AFTER : QUIET, { controls: true, polls: true, job });
+      this.quietEnd = s.busy.begin(why, { controls: true, polls: true, job });
+      this.quietWhy = why;
       this.quietJob = job;
       was?.(); // the new reason first: no moment without one
       if (!was) this.notesOffHere();
@@ -986,6 +1014,7 @@ export class Model {
   async sendFile() {
     const f = this.fw.file, s = this.session;
     if (!f || !s) return;
+    if (this.fw.busy) return this.fwFail(`Not now: ${this.fw.busy === "asking" ? "the page is asking the unit" : this.fw.busy}`);
     const where = f.stock ? "Going back" : "step 4";
     if (f.demo && this.mode !== "demo") return this.fwFail(`That is the demo unit's made-up file. It is never sent to a real unit: choose your own file in ${where}.`);
     if (!f.demo && this.mode === "demo") return this.fwFail(`The demo unit takes only its own made-up file: "Use the demo unit's made-up file" in ${where}.`);
@@ -1004,19 +1033,25 @@ export class Model {
     // real unit's record (D2)
     this.marks.begin(FW_KEY, { demo, real: !demo });
     this.lastSend = "running";
+    this.lastSendDemo = demo;
+    this.cutBefore = this.whole = false;
     this.fw = { ...this.fw, busy: "sending", error: "", done: 0, total: f.messages, msLeft: f.messages * this.gapMs, result: "", afterSend: "send" };
     if (demo) this.demoQuiet = true;
     else this.unitState.set({ phase: "after-send", step: "send", since: rec?.since ?? Date.now() });
     this.tell(); // the wait's reason from the first message on
     // the chosen ports: a message the port drops (it went, or another was chosen) cuts the send off, said as that
-    const ports = this.ports, unsent = ports?.unsent ?? 0;
-    const gone = () => !!ports && (ports.link !== "open" || ports.unsent > unsent) || this.session !== s;
+    // also one that went and came straight back between two messages: what was on its way may be lost
+    const ports = this.ports, unsent = ports?.unsent ?? 0, stream = ports?.stream();
+    const gone = () => !!ports && (ports.link !== "open" || ports.unsent > unsent || !!stream?.lost()) || this.session !== s;
+    /** messages handed to the port, also one it then failed on: the last may have completed the file */
+    let given = 0;
     const port: Port = {
       get name() {
         return out.name;
       },
       send: (m, at) => {
         if (gone()) throw new CutOff();
+        given++;
         out.send(m, at);
         if (gone()) throw new CutOff();
       },
@@ -1025,12 +1060,14 @@ export class Model {
     };
     try {
       await sendPaced(port, f.syx, {
+        sha: f.sha,
         gapMs: this.gapMs,
         signal: stop.signal,
         onProgress: (done, total, msLeft) => ((this.fw = { ...this.fw, done, total, msLeft }), this.tell()),
       });
       this.lastSend = "whole";
-      this.fw = { ...this.fw, busy: "", result: "sent", step: "restart" };
+      this.whole = true;
+      this.fw = { ...this.fw, busy: "", result: "sent", step: "restart", afterSend: "send" };
       if (this.session === s) this.noteUnit(); // the unit writes its flash now: still nothing until step 8
     } catch (e) {
       const stopped = stop.signal.aborted;
@@ -1038,10 +1075,16 @@ export class Model {
       this.fw = { ...this.fw, busy: "", result: stopped ? "stopped" : "failed", error: stopped ? "Stopped. A send that stops part-way writes nothing: the unit still has its old OS. Start again from update mode (step 5)."
         : cut ? `The send was cut off after ${this.fw.done} of ${this.fw.total} messages: the MIDI port went (or another was chosen), so the rest could not go out. Nothing is written by a send that stops part-way: switch the unit off, choose the ports again, and start again from update mode (step 5).`
         : `The send broke off: ${e instanceof Error ? e.message : e}. Nothing is written by a send that stops part-way: switch the unit off and start again from update mode (step 5).` };
-      if (this.session === s) {
+      if (this.session === s && given >= f.messages) {
+        // the port failed on the very last message: the unit may have the whole file, and be writing it
+        this.lastSend = "whole";
+        this.fw = { ...this.fw, step: "restart", error: "The MIDI port failed at the very last message, so the unit may have the whole file and be writing its flash now. Don't switch it off until it shows tn oF. If it still shows a percentage after half a minute, nothing was written." };
+        this.noteUnit();
+      } else if (this.session === s) {
         // nothing was written: the unit is in update mode still (or will be again), not writing its flash
         this.lastSend = "part";
-        if (!demo) this.unitState.set({ phase: "update-mode", step: "send", since: rec?.since ?? Date.now() });
+        this.cutSince = rec?.since ?? Date.now();
+        if (!demo) this.unitState.set({ phase: "update-mode", step: "send", since: this.cutSince });
       }
     } finally {
       this.abortSend = null;
@@ -1075,14 +1118,17 @@ export class Model {
     this.demoQuiet = false;
     if (this.mode === "unit") this.unitState.clear();
     this.fw = { ...this.fw, busy: "asking", result: "" };
+    const turn = ++this.asked, mine = () => this.asked === turn && this.session === s && this.fw.busy === "asking";
     this.tell(); // the quiet ends (syncQuiet)
     try {
       await s.run(async () => 0);
+      if (!mine()) return;
       this.fw = { ...this.fw, busy: "", result: versionWords(this.version) };
     } catch (e) {
       let result = e instanceof NoAnswer ? "no answer" : String(e);
-      // after going back the monitor is meant to be silent: Novation's own globals request says whether its OS runs
-      if (result === "no answer" && this.fw.file?.stock) result = (await this.stockVersion(s)) ?? "no answer";
+      // Novation's OS never answers our ping: its own globals request says whether it runs (after going back, or after a send that was stopped)
+      if (result === "no answer" && mine()) result = (await this.stockVersion(s)) ?? "no answer";
+      if (!mine()) return; // another unit, or another question, since
       this.fw = { ...this.fw, busy: "", result };
     }
     this.tell();
@@ -1257,6 +1303,7 @@ export class Model {
     this.txChannel = null;
     this.dsp = { running: "unknown", busy: "", step: "", done: 0, total: 0, error: "", safe: false, result: "" };
     this.switchAsk = null;
+    if (this.fw.busy === "asking") this.fw = { ...this.fw, busy: "" }; // its answer won't come any more
     this.owedOff.clear();
     this.fwPort = null;
     this.dspKept = false;

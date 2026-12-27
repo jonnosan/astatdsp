@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { BugReport as KitBug } from "../../kit/src/view/Links.js";
+import { BugReport as KitBug } from "jtx-panel-kit/view/Links";
 import { tabSlug, type Model, type Tab } from "../model.js";
 import { TRIALS, labelOf, type TrialId } from "../tried.js";
 

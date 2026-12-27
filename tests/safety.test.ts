@@ -5,12 +5,12 @@
  *  note-offs during a job; update mode refused during a job and the Send step kept in sight; the switch question's words
  *  live. Real timers. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { holdUnit } from "../kit/src/core/guards.js";
-import { Keys, keyRules } from "../kit/src/core/keys.js";
-import { MidiPorts, type MidiAccessLike, type MidiInputLike, type MidiOutputLike } from "../kit/src/core/midi.js";
-import type { Port } from "../kit/src/core/port.js";
-import { Session, type Exchange } from "../kit/src/core/session.js";
-import { demoFile, messagesOf } from "../src/fwbridge.js";
+import { holdUnit } from "jtx-panel-kit/core/guards";
+import { Keys, keyRules } from "jtx-panel-kit/core/keys";
+import { MidiPorts, type MidiAccessLike, type MidiInputLike, type MidiOutputLike } from "jtx-panel-kit/core/midi";
+import type { Port } from "jtx-panel-kit/core/port";
+import { Session, type Exchange } from "jtx-panel-kit/core/session";
+import { demoFile, messagesOf, sha256 } from "../src/fwbridge.js";
 import { Marks, STORE_KEY } from "../src/marks.js";
 import { Model } from "../src/model.js";
 import { ownerKeepsBackups } from "./owner.js";
@@ -125,7 +125,7 @@ describe("1: a panel key while the page can't send", () => {
   });
   it("kit: a key's up waits while busy holds polls, and goes when it ends", async () => {
     const { port, sent } = answering();
-    const s = new Session(port, PING, 100);
+    const s = new Session(port, PING, 100, undefined, { ownOnly: true });
     const k = new Keys(s, sender, keyRules());
     k.down(5);
     await until(() => k.state().down.has(5), 1000);
@@ -213,7 +213,7 @@ async function unitAtSend() {
   await ports.choose("input", "i");
   await ports.choose("output", "o");
   expect(ports.link).toBe("open");
-  m.fw = { ...m.fw, step: "send", file: { name: "x.syx", syx: demoFile(), sha: "", chosenSha: "", messages: 145, stock: false, demo: false, version: [0x18, 0x05] } };
+  m.fw = { ...m.fw, step: "send", file: { name: "x.syx", syx: demoFile(), sha: await sha256(demoFile()), chosenSha: "", messages: 145, stock: false, demo: false, version: [0x18, 0x05] } };
   m.ports = ports;
   m.mode = "unit";
   expect(await m.driver.take()).toBe(true); // D1: this tab drives the unit
@@ -280,12 +280,13 @@ describe("4: a second tab while another runs a job (D1: the demo unit runs in an
     await load;
     expect(a.dsp.result).toMatch(/brass1 runs/);
   }, 30000);
-  it("kit: holdUnit says when the lock is this tab's, and at once without locks", () => {
+  it("kit: holdUnit says when the lock is this tab's, and at once without locks", async () => {
     const told: string[] = [];
     const busy = new Session(answering().port, PING).busy;
     holdUnit("x", busy, { locks: null, onHeld: () => told.push("none") });
     let fn: ((l: unknown) => Promise<unknown>) | null = null;
     holdUnit("y", busy, { locks: { request: (_n, o, f) => (o.ifAvailable ? f(null) : ((fn = f), new Promise(() => undefined))) }, onHeld: () => told.push("got") });
+    await sleep(0); // once holdUnit has returned
     expect(told).toEqual(["none"]);
     void fn!({});
     expect(told).toEqual(["none", "got"]);

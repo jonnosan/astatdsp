@@ -47,7 +47,7 @@ export function HelpView({ m }: { m: Model }) {
 
       <h2 id="h-limits">Limits</h2>
       <ul>
-        <li>The page can't read where the knobs physically point, only the sound's values and what the unit sends when one is turned. It can't read the LFO light, and it can't move the slide switches.</li>
+        <li>The page can't read where the knobs physically point, only the sound's values and what the unit sends when one is turned. On the unit MIDI TX CH also flashes whenever it sends, its answers to this page too; the page shows it only as the mode's light. The page can't move the slide switches.</li>
         <li>The A-Station keeps no program names, so the page can't say which sound a slot holds before it reads it; the factory names shown are those the banks left the factory with.</li>
         <li>It doesn't put global settings back from a file, and doesn't edit the sound's settings on the Sounds tab (use the knobs, or the unit).</li>
         <li>With Novation's firmware the page can't see the panel, press keys or follow a program change by itself: the Sounds tab works, the rest needs ours.</li>

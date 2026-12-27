@@ -3,7 +3,7 @@
  *  rules are the kit's: no MIDI here, values in and actions out, every control reachable by keyboard, "lit" said in words.
  *
  *  - The display and the lights are what op 07 last read; until then they are drawn dark and say "not read".
- *  - The LFO light and the phones socket are drawn and marked: the page can't read the one and has nothing to do with the other.
+ *  - The phones socket is drawn and marked: the page has nothing to do with it.
  *  - Knobs turn by drag (up or right; on a touch screen up and down only, and a sideways swipe on a knob scrolls the panel, done
  *    here: the knob takes the whole touch, touch-action none, as touch-action on an SVG part isn't kept by every browser), the
  *    mouse wheel over a knob that has the focus (so that scrolling the page over the panel scrolls it), arrow keys; Shift for
@@ -15,6 +15,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Model } from "../model.js";
 import panelJson from "../panel.json";
+import { ledLit, lfoLit } from "../device.js";
 import { KNOBS, SWITCHES, knobById, switchById, type KnobDef } from "../params.js";
 
 interface P {
@@ -75,7 +76,7 @@ export function Face({ m }: { m: Model }) {
     el.addEventListener("touchmove", mine, { passive: false });
     return () => (el.removeEventListener("touchstart", mine), el.removeEventListener("touchmove", mine));
   }, []);
-  const lit = (bit: number) => !!p && !((p.pbdr >> bit) & 1);
+  const lit = (bit: number) => ledLit(p, bit);
   // two rows: what lies right of SPLIT is moved down a row and left by SPLIT
   const at = (px: number) => (two && px >= SPLIT ? `translate(${-SPLIT} ${h + ROW_GAP})` : undefined);
   const vb = two ? `${x} ${y} ${SPLIT} ${2 * h + ROW_GAP}` : `${x} ${y} ${w} ${h}`;
@@ -106,14 +107,15 @@ export function Face({ m }: { m: Model }) {
           <circle cx={panel.phones.x} cy={panel.phones.y} r={30} fill="#111" stroke="#888" stroke-width={4} />
           <text x={panel.phones.x} y={panel.phones.y + 75} class="print wl" text-anchor="middle">phones</text>
         </g>
-        <g role="img" aria-label="LFO light: the page can't read it">
-          <title>The LFO light: the page can't read it</title>
-          <circle cx={panel.lfoLed.x} cy={panel.lfoLed.y} r={9} fill="#4a1515" stroke="#777" stroke-dasharray="3 3" />
+        <g role="img" aria-label="LFO light, flashing at the LFO's speed" id="lfo-light">
+          <title>The LFO light: it flashes at the LFO's speed. The page looks a few times a second, so a fast one looks uneven here</title>
+          <circle cx={panel.lfoLed.x} cy={panel.lfoLed.y} r={9} fill={lfoLit(p) ? "#ff2a2a" : "#4a1515"} class={lfoLit(p) ? "glow" : ""} />
         </g>
         <circle cx={panel.fnLed.x} cy={panel.fnLed.y} r={8} fill={lit(panel.fnLed.bit) ? "#ff2a2a" : "#5a1414"} class={lit(panel.fnLed.bit) ? "glow" : ""} aria-label={lit(panel.fnLed.bit) ? "FUNCTION light, lit" : "FUNCTION light"} role="img" />
         <Display m={m} />
         {panel.leds.map((l) => (
           <g key={l.bit} role="img" aria-label={`${l.label}${lit(l.bit) ? ", lit" : ""}${read ? "" : ", not read"}`}>
+            {l.bit === 2 && <title>Lit here in the MIDI TX CH mode. On the unit it also flashes whenever it sends MIDI, its answers to this page too</title>}
             <text x={955} y={l.y + 6} class="print led">{l.label}</text>
             <circle cx={l.x} cy={l.y} r={9} fill={lit(l.bit) ? "#ff2a2a" : "#4a1515"} class={lit(l.bit) ? "glow" : ""} />
           </g>

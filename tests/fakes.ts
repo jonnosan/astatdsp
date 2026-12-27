@@ -2,7 +2,7 @@
  *  our firmware behind a fake Web MIDI, every message the page sends to it counted), and Web Locks with one holder per name.
  *  No real port is ever opened. */
 import { vi } from "vitest";
-import type { MidiAccessLike, MidiInputLike, MidiOutputLike } from "../kit/src/core/midi.js";
+import type { MidiAccessLike, MidiInputLike, MidiOutputLike } from "jtx-panel-kit/core/midi";
 import { Model } from "../src/model.js";
 import { DemoUnit } from "../src/unit.js";
 
@@ -107,5 +107,5 @@ export function realUnit(o: { firmware?: "3.0.05" | "stock"; locks?: ReturnType<
   fake.store.set("midi-ports:", JSON.stringify({ input: "A", output: "A" }));
   return { u, sent, midi, kinds: (from = 0) => sent.slice(from).map((e) => kind(e.x)) };
 }
-/** The unit at SE nd: switched on holding SELECT (mode), AUDITION pressed. A ping now spoils the update. */
+/** The unit at SE nd: switched on holding SELECT (mode), AUDITION pressed. The page must send it nothing but the file, though the real one ignored a ping there. */
 export const atSEnd = (u: DemoUnit) => (u.switchOnHoldingMode(), u.pressAudition());

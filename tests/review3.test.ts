@@ -5,10 +5,10 @@
  *  backup holding the unit; a store waiting for the owner's word that the backup is theirs. Demo unit and a fake Web MIDI
  *  only. Real timers. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { guardJobs } from "../kit/src/core/guards.js";
-import { MidiPorts, type MidiAccessLike, type MidiInputLike, type MidiOutputLike } from "../kit/src/core/midi.js";
-import type { Port } from "../kit/src/core/port.js";
-import { Session } from "../kit/src/core/session.js";
+import { guardJobs } from "jtx-panel-kit/core/guards";
+import { MidiPorts, type MidiAccessLike, type MidiInputLike, type MidiOutputLike } from "jtx-panel-kit/core/midi";
+import type { Port } from "jtx-panel-kit/core/port";
+import { Session } from "jtx-panel-kit/core/session";
 import { UNIT_KEY } from "../src/driver.js";
 import { FW_KEY } from "../src/marks.js";
 import { Model } from "../src/model.js";
@@ -334,7 +334,7 @@ describe("4: while a reason holds polls, only the holding job's own (P7, P11, P1
       listen: (fn) => (ears.add(fn), () => void ears.delete(fn)),
       close: () => undefined,
     };
-    const s = new Session(port, { message: Uint8Array.from([1]), match: (m) => (m[1] === 1 ? true : undefined) }, 200);
+    const s = new Session(port, { message: Uint8Array.from([1]), match: (m) => (m[1] === 1 ? true : undefined) }, 200, undefined, { ownOnly: true });
     const x = (b: number) => (ex: Parameters<Parameters<Session["run"]>[0]>[0]) => ex(Uint8Array.from([b]), (m) => (m[1] === b ? b : undefined));
     const read = s.run(x(7), { low: true }); // the poll: taken at once, pings first (the session is doubtful)
     const plain = s.run(x(0x43)); // a reading queued at ready

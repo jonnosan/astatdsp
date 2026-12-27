@@ -14,8 +14,8 @@
  *    name, kept in the list), and every stored program read back and compared: accepted is not the same as stored. Anything
  *    that breaks off once a store message has gone out says which programs are the file's, which one may have been written,
  *    and which file holds what was there. */
-import { sleep } from "../kit/src/core/timer.js";
-import { Refused } from "../kit/src/core/session.js";
+import { sleep } from "jtx-panel-kit/core/timer";
+import { Refused } from "jtx-panel-kit/core/session";
 import {
   DUMP, GLOBAL, PROGRAM_LEN, StoreRefused, USER_FROM, afterTaking, differ, dumpRequest, programChange, programRequest, readDump, soundMessage, storeMessage,
   type Version,

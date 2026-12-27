@@ -4,8 +4,8 @@
  *  one Tab stop) and the browser's history (Back goes to the tab before); a skip link jumps past the panel. */
 import type { ComponentType } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Footer } from "../kit/src/view/Links.js";
-import { PortPicker } from "../kit/src/view/PortPicker.js";
+import { Shell } from "jtx-panel-kit/app/Shell";
+import { PortPicker } from "jtx-panel-kit/view/PortPicker";
 import { MODES, keyName } from "./unit.js";
 import { SOURCES, TABS, type Model, type Tab, tabOfSlug, tabSlug, useModel, versionWords } from "./model.js";
 import { knobById } from "./params.js";
@@ -23,17 +23,13 @@ import { StartView } from "./views/Start.js";
 const VIEWS: Record<Tab, ComponentType<{ m: Model }>> = {
   Start: StartView, Play: PlayView, Sounds: SoundsView, "Voices (DSP)": VoicesView, Firmware: FirmwareView, "MIDI log": LogTab, Help: HelpView,
 };
-const idOf = tabSlug;
-const focusTab = (t: Tab) => setTimeout(() => document.getElementById(`tab-${idOf(t)}`)?.focus(), 0);
+const TAB_LIST = TABS.map((t) => ({ id: tabSlug(t), name: t }));
 
 export function Page({ m }: { m: Model }) {
   useModel(m);
   useEffect(() => {
     const bye = () => m.leaving();
     addEventListener("pagehide", bye);
-    // Back and Forward between tabs
-    const pop = () => m.go(tabOfSlug(location.hash) ?? "Start", false);
-    addEventListener("popstate", pop);
     const tick = setInterval(() => m.mode === "demo" && m.tell(), 300); // the demo unit's own display alternates, as the unit's does
     // another tab's job marks, and the real unit's record (D2): one that changes is said, and followed, as it changes
     let marks = "";
@@ -43,9 +39,10 @@ export function Page({ m }: { m: Model }) {
     };
     const beat = setInterval(look, 2000);
     addEventListener("storage", look);
-    return () => (removeEventListener("pagehide", bye), removeEventListener("popstate", pop), removeEventListener("storage", look), clearInterval(tick), clearInterval(beat));
+    return () => (removeEventListener("pagehide", bye), removeEventListener("storage", look), clearInterval(tick), clearInterval(beat));
   }, [m]);
-  const View = VIEWS[m.tab];
+  const View = VIEWS[m.tab], opened = useRef(false);
+  useEffect(() => void (opened.current = true), []); // after the frame's own first look at the address
   const s = m.session, phase = s?.status.phase;
   const state = !s ? "Not connected"
     : phase === "ready" ? versionWords(m.version)
@@ -53,67 +50,47 @@ export function Page({ m }: { m: Model }) {
     : phase === "checking" ? "asking…" : phase === "unplugged" ? "unplugged" : "no answer";
   const face = m.tab !== "Start" && m.tab !== "Help" && m.tab !== "Firmware";
   usePlayKeys(m, face);
-  const arrows = (e: KeyboardEvent) => {
-    const i = TABS.indexOf(m.tab);
-    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    const t = TABS[(to + TABS.length) % TABS.length]!;
-    m.go(t);
-    focusTab(t);
-  };
-  const skip = (e: Event) => (e.preventDefault(), document.getElementById("view")?.focus());
+  const demoBox = m.mode === "demo" && <DemoBox m={m} />;
   return (
-    <>
-      <a href="#view" class="skip" id="skip" onClick={skip}>Skip to the tab's controls</a>
-      <header>
-        <h1><span class="mark">A-Station</span> astatdsp</h1>
-        <span class="status" role="status" id="status">
-          <span class={`dot ${phase === "ready" && m.build ? "on" : s ? "bad" : ""}`} />
-          {m.mode === "demo" ? "Demo unit · " : m.mode === "unit" ? "Your unit · " : ""}{state}
-        </span>
-        {s?.status.busy && <span class="status busy" id="busy">{s.status.busy}</span>}
-        <span class="row">
-          <button class="btn" id="notes-off" onClick={() => m.notesOff()}>Notes off</button>
-          {m.mode === "none" && <button class="btn" id="hdr-demo" onClick={() => m.startDemo("3.0.05", { then: () => m.tab === "Start" && m.go("Play") })}>Demo unit</button>}
-          {m.mode === "none" && !m.demoOnly && <button class="btn" id="hdr-connect" onClick={() => void m.connect()}>Your unit…</button>}
-          {m.mode !== "none" && <button class="btn" id="disconnect" disabled={!!m.jobHolds} onClick={() => void m.disconnect()}>Disconnect</button>}
-        </span>
-      </header>
-      {m.mode === "unit" && m.ports && <div class="bar"><PortPicker ports={m.ports} locked={m.portsLocked} /></div>}
-      {m.mode === "unit" && phase === "silent" && !m.isQuiet && <Silent m={m} />}
-      {m.version && !m.build && <p class="note bar-note" id="unknown-build">The unit answers as a build this page doesn't know ({m.version.map((x) => x.toString(16)).join(" ")}). The page offers nothing it can't be sure of: see the Firmware tab.</p>}
-      <nav aria-label="Parts of the page">
-        <div role="tablist" aria-label="Parts of the page" class="tabs" onKeyDown={arrows}>
-          {TABS.map((t) => <button key={t} role="tab" id={`tab-${idOf(t)}`} aria-selected={t === m.tab} aria-controls="view" tabIndex={t === m.tab ? 0 : -1} class={t === m.tab ? "on" : ""} onClick={() => m.go(t)}>{t}</button>)}
-        </div>
-      </nav>
-      {m.switchAsk && <SwitchAsk m={m} />}
-      {m.message && <p class="note bar-note" role="alert" id="message">{m.message}</p>}
-      <BrokeOff m={m} />
-      <OtherTab m={m} />
-      {(m.isQuiet || (m.unitRecord && m.mode !== "demo")) && m.tab !== "Firmware" && (
-        <p class="note bar-note" id="quiet-away">{m.realWait || m.mode === "none" ? "The page sends your unit nothing just now: it may be in update mode (Firmware, steps 5 to 8), and a unit in update mode must hear nothing but the file." : "The page sends nothing by itself just now: the Firmware steps are at update mode (steps 5 to 7, or step 8 before Ask the unit), and a unit in update mode must hear nothing but the file."}{" "}
-          <button class="btn small" onClick={() => m.go("Firmware")}>Back to the Firmware steps</button>{" "}
-          {m.canLeaveUpdateMode && <button class="btn small" id="not-update-mode" onClick={() => m.notInUpdateMode()}>It isn't in update mode: use it normally</button>}</p>
-      )}
-      {m.mode === "demo" && !face && <DemoBox m={m} />}
-      {face && (
-        <section aria-label="The A-Station's front panel" id="panel">
-          <PanelTried />
-          <Face m={m} />
-          {/* G2: the keys right under the sound controls, in sight with them at 1280 by 768 */}
-          <div class="strip"><Keyboard m={m} compact={m.tab !== "Play"} /></div>
-          <Readout m={m} />
-        </section>
-      )}
-      {m.mode === "demo" && face && <DemoBox m={m} />}
-      <main id="view" tabIndex={-1} aria-labelledby={`tab-${idOf(m.tab)}`}>
-        <View m={m} />
-      </main>
-      <Footer about={() => m.report()} sources={SOURCES} />
-      <p class="foot dim">astatdsp {typeof __VERSION__ === "string" ? __VERSION__ : ""} · not made or endorsed by Novation or Focusrite.</p>
-    </>
+    <Shell name={<><b class="mark">A-Station</b> astatdsp</>} lamp={phase === "ready" && m.build ? "on" : s ? "wait" : "off"} status={`${m.mode === "demo" ? "Demo unit · " : m.mode === "unit" ? "Your unit · " : ""}${state}`} busy={s?.status.busy ?? null}
+      actions={<>
+        <button id="notes-off" onClick={() => m.notesOff()}>Notes off</button>
+        {m.mode === "none" && <button id="hdr-demo" onClick={() => m.startDemo("3.0.05", { then: () => m.tab === "Start" && m.go("Play") })}>Demo unit</button>}
+        {m.mode === "none" && !m.demoOnly && <button id="hdr-connect" onClick={() => void m.connect()}>Your unit…</button>}
+        {m.mode !== "none" && <button id="disconnect" disabled={!!m.jobHolds} onClick={() => void m.disconnect()}>Disconnect</button>}
+      </>}
+      tabs={TAB_LIST} tab={tabSlug(m.tab)} go={(t, byHistory) => {
+        // opened or loaded again while your unit may be in update mode: where that unit is comes before the address (D2)
+        if (byHistory && !opened.current && m.unitRecord) return false;
+        m.go(tabOfSlug(t) ?? "Start");
+      }}
+      notices={<div class="notes">
+        {m.mode === "unit" && m.ports && <div class="bar"><PortPicker ports={m.ports} locked={m.portsLocked} /></div>}
+        {m.mode === "unit" && phase === "silent" && !m.isQuiet && <Silent m={m} />}
+        {m.version && !m.build && <p class="note bar-note" id="unknown-build">The unit answers as a build this page doesn't know ({m.version.map((x) => x.toString(16)).join(" ")}). The page offers nothing it can't be sure of: see the Firmware tab.</p>}
+        {m.switchAsk && <SwitchAsk m={m} />}
+        {m.message && <p class="note bar-note" role="alert" id="message">{m.message}</p>}
+        <BrokeOff m={m} />
+        <OtherTab m={m} />
+        {(m.isQuiet || (m.unitRecord && m.mode !== "demo")) && m.tab !== "Firmware" && (
+          <p class="note bar-note" id="quiet-away">{m.realWait || m.mode === "none" ? "The page sends your unit nothing just now: it may be in update mode (Firmware, steps 5 to 8), and a unit in update mode must hear nothing but the file." : "The page sends nothing by itself just now: the Firmware steps are at update mode (steps 5 to 7, or step 8 before Ask the unit), and a unit in update mode must hear nothing but the file."}{" "}
+            <button class="btn small" onClick={() => m.go("Firmware")}>Back to the Firmware steps</button>{" "}
+            {m.canLeaveUpdateMode && <button class="btn small" id="not-update-mode" onClick={() => m.notInUpdateMode()}>It isn't in update mode: use it normally</button>}</p>
+        )}
+      </div>}
+      panel={face ? <>
+          <section aria-label="The A-Station's front panel" id="panel">
+            <PanelTried />
+            <Face m={m} />
+            {/* G2: the keys right under the sound controls, in sight with them at 1280 by 768 */}
+            <div class="keystrip"><Keyboard m={m} compact={m.tab !== "Play"} /></div>
+            <Readout m={m} />
+          </section>
+          {demoBox}
+        </> : demoBox || null}
+      about={() => m.report()} sources={SOURCES} small={<>astatdsp {typeof __BUILD__ === "string" ? __BUILD__ : ""} · not made or endorsed by Novation or Focusrite.</>}>
+      <View m={m} />
+    </Shell>
   );
 }
 
@@ -222,8 +199,8 @@ function BrokeOff({ m }: { m: Model }) {
       )}
       <StoreBrokeOff m={m} />
       {m.fwBrokeOff && (
-        <p class="warn bar-note" id="fw-broke-off">A firmware send broke off before it finished (the tab was closed or reloaded, or another unit was started, during it). A send that stops part-way writes nothing: the unit still has its old OS. Switch it off, and start again from update mode.{" "}
-          <button class="btn small" id="fw-broke-off-mode" onClick={() => m.fwGo("mode") && m.go("Firmware")}>Firmware, step 5</button>{" "}
+        <p class="warn bar-note" id="fw-broke-off">A firmware send broke off before it finished (the tab was closed or reloaded, or another unit was started, during it). A send that stops part-way writes nothing: the unit still has its old OS. Switch it off, and on again with no key held; then press It is back on (step 7) and Ask the unit (step 8). After that, start again from update mode.{" "}
+          <button class="btn small" id="fw-broke-off-mode" onClick={() => m.fwGo("restart") && m.go("Firmware")}>Firmware, step 7</button>{" "}
           <button class="btn small" id="fw-broke-off-ok" onClick={() => m.forgetBrokeOff("fw")}>Understood</button></p>
       )}
     </>

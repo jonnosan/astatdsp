@@ -6,18 +6,36 @@
  *  - The demo unit's update file: the shape of a real one (a start message, 143 data blocks, an end message), with "DEMO" in
  *    the start message's spare bytes and data of no use to anything. `isDemoFile` finds it, and the page never sends it to a
  *    real unit (W2). */
-import type { Port } from "../kit/src/core/port.js";
-import { sleep } from "../kit/src/core/timer.js";
+import type { Port } from "jtx-panel-kit/core/port";
 import { HEAD } from "./device.js";
 import { checkStock, makeFirmware, sha256 } from "./firmware/make";
 import { RESULT_SHA256, STOCK_SHA256 } from "./firmware/recipe";
-import { sendFirmware } from "./firmware/send";
+import { messages } from "./firmware/osfile";
+import { sendTimed } from "jtx-panel-kit/install/send";
 
 export { RESULT_SHA256, STOCK_SHA256, checkStock, makeFirmware, sha256 };
 
-/** Sends `syx` paced, keeping time in a hidden tab (the kit's worker timers). Returns the number sent; AbortError on cancel. */
-export function sendPaced(port: Port, syx: Uint8Array, o: { gapMs: number; signal: AbortSignal; onProgress: (sent: number, total: number, msLeft: number) => void }) {
-  return sendFirmware((m) => port.send(m), syx, { ...o, sleep: (ms) => sleep(ms) });
+/** Sends `syx` to the A-Station's boot loader with the kit's timed sender: its messages one at a time, a fixed gap apart (0.5 s, as our unit was updated;
+ *  Novation's own updater used 250 ms), nothing else. What is sent is a copy whose SHA-256 is `sha`. The boot loader writes nothing to flash until the whole
+ *  file has passed its checks, so a send that stops part-way changes nothing. After the last message the unit writes for a few seconds ("tn oF" when done):
+ *  the page's after-send wait (model.ts) begins there. Returns the number sent; AbortError on cancel; what `port.send` throws is thrown on. */
+export async function sendPaced(port: Port, syx: Uint8Array, o: { sha: string; gapMs: number; signal: AbortSignal; onProgress: (sent: number, total: number, msLeft: number) => void }): Promise<number> {
+  let thrown: unknown, sent = 0;
+  const send = (m: Uint8Array) => {
+    try {
+      port.send(m);
+    } catch (e) {
+      thrown = e;
+      throw e;
+    }
+  };
+  const total = messagesOf(syx).length;
+  const r = await sendTimed({ send, lost: () => null }, syx, {
+    allowed: [o.sha], messages: (f) => messages(f).map((m) => Uint8Array.from([0xf0, ...m, 0xf7])), waitMs: (n) => (n < total - 1 ? o.gapMs : 0), firstWritten: Infinity,
+  }, { signal: o.signal, progress: (n) => o.onProgress((sent = n), total, (total - n) * o.gapMs) });
+  if (r.is === "done") return sent;
+  if (r.stopped) throw new DOMException(r.why, "AbortError");
+  throw thrown ?? new Error(r.why.replace(/\.$/, ""));
 }
 
 /** The messages of a .syx file, F0 to F7 each. */
