@@ -244,6 +244,8 @@ export class DemoUnit extends Simulator implements Patch {
     if (this.boot !== "send" && typeof this.boot !== "number") return; // before AUDITION, or after an error: nothing is taken
     if (!HEAD.every((x, i) => m[i] === x) || m[6] !== 0x7f) return;
     const type = m[7] ?? 0, ver: [number, number] = [m[9] ?? 0, m[10] ?? 0];
+    // the real one ignored our ping at SE nd, 15 times, and then took the file (27 Dec 2026)
+    if (type !== 0x7f && type !== 0x7e && type !== 0x7d) return;
     const fail = (why: "pa" | "cs") => ((this.boot = why), this.note(why === "pa" ? "PA ER: a bad block; nothing written" : "CS ER: a bad end or total; nothing written"), this.tell());
     if (type === 0x7f) {
       this.update = { blocks: u7(m, 13, 2), next: 0, version: ver, written: false };

@@ -197,7 +197,7 @@ describe("1: the update-mode quiet before a send ends only by the owner's word (
     await sleep(1500);
     expect(sent.map(hex)).toEqual([]);
   }, 20000);
-  it("a ping into the demo's boot loader at SE nd spoils the update (probe pa): why nothing may go out", async () => {
+  it("a ping into the demo's boot loader at SE nd is ignored, as on the real unit, and the file is still taken; a stray block isn't", async () => {
     const m = model();
     m.startDemo("stock");
     m.go("Firmware");
@@ -205,6 +205,9 @@ describe("1: the update-mode quiet before a send ends only by the owner's word (
     m.unit!.switchOnHoldingMode();
     m.unit!.pressAudition();
     m.session!.port.send(ping.message);
+    await sleep(50);
+    expect(m.unit!.shown()).toMatch(/SE|nd/);
+    m.session!.port.send(Uint8Array.from([...ping.message.slice(0, 6), 0x7f, 0x7e, 0, 0, 0, 0, 0, 0, 0, 0xf7]));
     await sleep(50);
     expect(m.unit!.shown()).toMatch(/PA|ER/);
   });

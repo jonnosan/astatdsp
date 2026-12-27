@@ -876,7 +876,7 @@ export class Model {
     if (after && !(QUIET_STEPS.has(step) || step === "trouble" || (step === "check" && after === "back"))) {
       return step === "check" ? "Press \"It is back on\" in step 7 once the unit has restarted." : "The unit may still be in update mode or writing its flash, so the page stays quiet until you press \"Ask the unit\" in step 8. Steps 5 to 7 and Nothing happens? are open meanwhile.";
     }
-    // before a send: the demo unit may be at SE nd, where anything but the file spoils the update. Out only by the owner's word
+    // before a send: the demo unit may be at SE nd, where nothing but the file goes out (the real one ignored a ping there once; that isn't leaned on). Out only by the owner's word
     if (!after && !this.quietFor(step) && this.isQuiet) return LEAVE_DEMO_WHY;
     if (this.quietFor(step) && !this.isQuiet && !rec) {
       // D2: with the storage refusing, a record set here would never reach the tab that has your unit

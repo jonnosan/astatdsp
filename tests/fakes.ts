@@ -107,5 +107,5 @@ export function realUnit(o: { firmware?: "3.0.05" | "stock"; locks?: ReturnType<
   fake.store.set("midi-ports:", JSON.stringify({ input: "A", output: "A" }));
   return { u, sent, midi, kinds: (from = 0) => sent.slice(from).map((e) => kind(e.x)) };
 }
-/** The unit at SE nd: switched on holding SELECT (mode), AUDITION pressed. A ping now spoils the update. */
+/** The unit at SE nd: switched on holding SELECT (mode), AUDITION pressed. The page must send it nothing but the file, though the real one ignored a ping there. */
 export const atSEnd = (u: DemoUnit) => (u.switchOnHoldingMode(), u.pressAudition());
