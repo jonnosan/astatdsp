@@ -42,6 +42,7 @@ export function Page({ m }: { m: Model }) {
     return () => (removeEventListener("pagehide", bye), removeEventListener("storage", look), clearInterval(tick), clearInterval(beat));
   }, [m]);
   const View = VIEWS[m.tab], opened = useRef(false);
+  useEffect(() => void (opened.current = true), []); // after the frame's own first look at the address
   const s = m.session, phase = s?.status.phase;
   const state = !s ? "Not connected"
     : phase === "ready" ? versionWords(m.version)
@@ -60,8 +61,7 @@ export function Page({ m }: { m: Model }) {
       </>}
       tabs={TAB_LIST} tab={tabSlug(m.tab)} go={(t, byHistory) => {
         // opened or loaded again while your unit may be in update mode: where that unit is comes before the address (D2)
-        if (byHistory && !opened.current && m.unitRecord) return (opened.current = true), false;
-        opened.current = true;
+        if (byHistory && !opened.current && m.unitRecord) return false;
         m.go(tabOfSlug(t) ?? "Start");
       }}
       notices={<div class="notes">

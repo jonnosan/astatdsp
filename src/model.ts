@@ -220,9 +220,17 @@ export class Model {
   private lastSend: "none" | "running" | "whole" | "part" = "none";
   /** what the last send, its count and its outcome were about: the demo unit or a real one */
   private lastSendDemo: boolean | null = null;
-  /** the last send to the kind of unit that is here now didn't go through, and the unit hasn't been asked since: nothing was written */
+  /** the record (`since`) under which this tab's send to the real unit was cut off */
+  private cutSince: number | null = null;
+  /** This tab's last send to your unit didn't go through, and nothing has been sent to it since by any tab: nothing was written, and it is safe to switch
+   *  off. Never while the record says that a whole file went out: then it may be writing its flash. */
+  private get realCut(): boolean {
+    const rec = this.unitState.get();
+    return this.lastSend === "part" && this.lastSendDemo === false && rec?.phase === "update-mode" && rec.since === this.cutSince;
+  }
+  /** The same of the unit that is here now, the demo unit or yours. */
   get cut(): boolean {
-    return this.lastSend === "part" && (this.mode === "none" || this.lastSendDemo === (this.mode === "demo"));
+    return this.mode === "demo" ? this.lastSend === "part" && this.lastSendDemo === true : this.realCut;
   }
   /** step 8 was reached after such a send: the unit should still show its old OS */
   cutBefore = false;
@@ -267,7 +275,7 @@ export class Model {
   /** Why the firmware steps outside 5 to 8 wait just now (the real unit's record, or the demo unit's own quiet), or "". */
   get stepsWhy(): string {
     const r = this.unitState.get();
-    if (r && this.cut) return LEAVE_CUT_WHY;
+    if (r && this.realCut) return LEAVE_CUT_WHY;
     if (r) return r.phase === "after-send" ? LEAVE_AFTER_WHY : LEAVE_QUIET_WHY;
     return this.isQuiet && !this.fw.afterSend ? LEAVE_DEMO_WHY : "";
   }
@@ -862,7 +870,7 @@ export class Model {
     if (this.fw.busy === "asking" && step !== this.fw.step) return "Not now: the page is asking the unit. It takes a few seconds.";
     if (this.fw.busy && this.isQuiet && !QUIET_STEPS.has(step)) return `Not now: ${this.fw.busy}`;
     const rec = this.unitState.get();
-    if (rec && !REC_STEPS.has(step) && this.cut) return LEAVE_CUT_WHY;
+    if (rec && !REC_STEPS.has(step) && this.realCut) return LEAVE_CUT_WHY;
     if (rec && !REC_STEPS.has(step)) return rec.phase === "after-send" ? LEAVE_AFTER_WHY : LEAVE_QUIET_WHY;
     const after = this.fw.afterSend;
     if (after && !(QUIET_STEPS.has(step) || step === "trouble" || (step === "check" && after === "back"))) {
@@ -1033,12 +1041,15 @@ export class Model {
     // also one that went and came straight back between two messages: what was on its way may be lost
     const ports = this.ports, unsent = ports?.unsent ?? 0, stream = ports?.stream();
     const gone = () => !!ports && (ports.link !== "open" || ports.unsent > unsent || !!stream?.lost()) || this.session !== s;
+    /** messages handed to the port, also one it then failed on: the last may have completed the file */
+    let given = 0;
     const port: Port = {
       get name() {
         return out.name;
       },
       send: (m, at) => {
         if (gone()) throw new CutOff();
+        given++;
         out.send(m, at);
         if (gone()) throw new CutOff();
       },
@@ -1062,10 +1073,16 @@ export class Model {
       this.fw = { ...this.fw, busy: "", result: stopped ? "stopped" : "failed", error: stopped ? "Stopped. A send that stops part-way writes nothing: the unit still has its old OS. Start again from update mode (step 5)."
         : cut ? `The send was cut off after ${this.fw.done} of ${this.fw.total} messages: the MIDI port went (or another was chosen), so the rest could not go out. Nothing is written by a send that stops part-way: switch the unit off, choose the ports again, and start again from update mode (step 5).`
         : `The send broke off: ${e instanceof Error ? e.message : e}. Nothing is written by a send that stops part-way: switch the unit off and start again from update mode (step 5).` };
-      if (this.session === s) {
+      if (this.session === s && given >= f.messages) {
+        // the port failed on the very last message: the unit may have the whole file, and be writing it
+        this.lastSend = "whole";
+        this.fw = { ...this.fw, step: "restart", error: "The MIDI port failed at the very last message, so the unit may have the whole file and be writing its flash now. Don't switch it off until it shows tn oF. If it still shows a percentage after half a minute, nothing was written." };
+        this.noteUnit();
+      } else if (this.session === s) {
         // nothing was written: the unit is in update mode still (or will be again), not writing its flash
         this.lastSend = "part";
-        if (!demo) this.unitState.set({ phase: "update-mode", step: "send", since: rec?.since ?? Date.now() });
+        this.cutSince = rec?.since ?? Date.now();
+        if (!demo) this.unitState.set({ phase: "update-mode", step: "send", since: this.cutSince });
       }
     } finally {
       this.abortSend = null;
@@ -1284,6 +1301,7 @@ export class Model {
     this.txChannel = null;
     this.dsp = { running: "unknown", busy: "", step: "", done: 0, total: 0, error: "", safe: false, result: "" };
     this.switchAsk = null;
+    if (this.fw.busy === "asking") this.fw = { ...this.fw, busy: "" }; // its answer won't come any more
     this.owedOff.clear();
     this.fwPort = null;
     this.dspKept = false;
