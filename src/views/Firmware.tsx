@@ -291,6 +291,25 @@ function Back({ m }: { m: Model }) {
       <File m={m} stock />
       <p>Then steps 5, 6 and 7: <a href="#" id="back-mode" onClick={(e) => (e.preventDefault(), m.fwGo("mode"))}>update mode</a>. At the end the unit shows <b>21</b> when it starts, and the page no longer gets an answer: Novation's OS ignores it.</p>
       <h3>Recovery <Untested id="recover" risk /></h3>
+      <h4 id="when-broken">When an update can leave the unit unable to start</h4>
+      <p>
+        Only in one short moment. The unit takes the whole file into its memory and checks it before it writes anything, so a send
+        that stops part-way (Stop pressed, a cable pulled, the computer asleep) writes nothing: the old OS still starts. The writing
+        comes after the last message, and the unit shows <b>tn oF</b> when it is done. Switching off, or a power cut, in that gap can
+        leave the OS update area half written. We reckon the gap at about one to two seconds (about a hundred pages of the flash,
+        each written in at most about 10 ms; only pages that change are written), but it has not been timed. So: once the send has
+        finished, wait for <b>tn oF</b> before you switch off.
+      </p>
+      <h4 id="how-back">What we know about getting it back</h4>
+      <p>
+        From reading the unit's start-up code (not seen on a unit: we have not broken ours on purpose, as the moment above almost
+        never comes by itself):
+      </p>
+      <ul>
+        <li>At every switch-on the unit checks the OS update area: its name, that its version is not older than the factory copy's, and its checksum. A half-written area fails the check.</li>
+        <li>Then it starts the OS it left the factory with, from a copy that no update ever writes, and shows <b>FA OS</b> for about half a second.</li>
+        <li>Update mode (SELECT (mode) held at switch-on, then AUDITION until <b>SE nd</b>) belongs to that factory copy, so it is there however the update area was left. Sending Novation's file, or ours, through it writes a whole area again.</li>
+      </ul>
       <table><tbody>
         <tr><td>It shows <b>nu oS</b> at a start with no key held</td><td>Update mode comes only with SELECT (mode) held at switch-on: check that key isn't held down or stuck, and switch on again. An update that stopped part-way writes nothing, so the old OS still starts. To update anyway, press AUDITION until <b>SE nd</b> and go on from step 6.</td></tr>
         <tr><td>It shows <b>FA OS</b> for a moment at switch-on</td><td>Inferred from the unit's start-up code, not seen: the OS update area failed its check, and the unit runs the OS it left the factory with. Send Novation's file again ("Going back", then steps 5 to 7) to put 2.1.02 back.</td></tr>
