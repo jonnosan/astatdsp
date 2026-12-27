@@ -135,6 +135,18 @@ export class Marks {
     }
     return { broke, elsewhere };
   }
+  /** A new job supersedes every earlier one of its kind: the records of all tabs' jobs that broke off go, and so does any
+   *  other tab's mark of the same kind on your unit (`real`), which can't be running while this one begins. A demo unit's
+   *  job running in another tab stays. */
+  supersede(key: string) {
+    this.cut.delete(key);
+    const now = this.now(), all = this.read(key);
+    for (const [t, m] of Object.entries(all)) {
+      const live = !m.broke && now - m.at <= STALE_MS && t !== this.tab && m.real !== true;
+      if (!live) delete all[t];
+    }
+    this.write(key, all);
+  }
   /** Understood: the records of jobs that broke off go; a job another tab is running now stays. */
   forget(key: string) {
     this.cut.delete(key);

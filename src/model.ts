@@ -232,8 +232,22 @@ export class Model {
   get cut(): boolean {
     return this.mode === "demo" ? this.lastSend === "part" && this.lastSendDemo === true : this.realCut;
   }
-  /** step 8 was reached after such a send: the unit should still show its old OS */
-  cutBefore = false;
+  /** step 8 was reached after such a send: of the demo unit, or of your unit with the record's `since` it had then */
+  private cutAt: { demo: boolean; since: number | null } | null = null;
+  /** step 8 was reached after such a send, and nothing has been sent since: the unit should still show its old OS. Of your
+   *  unit, only while its record still says update mode from that same time: any tab's send since then (the record says
+   *  after-send, or is gone after Ask the unit) ends it for good. */
+  get cutBefore(): boolean {
+    const c = this.cutAt;
+    if (!c) return false;
+    if (c.demo) return this.mode === "demo";
+    const rec = this.unitState.get();
+    if (!rec || rec.phase === "after-send") {
+      this.cutAt = null;
+      return false;
+    }
+    return this.mode !== "demo" && rec.since === c.since;
+  }
   /** all of the file went out in the last send */
   whole = false;
   private syncing = false;
@@ -352,6 +366,8 @@ export class Model {
   }
   /** a firmware send broke off */
   get fwBrokeOff(): boolean {
+    // never while your unit may be writing its flash: the words say to switch it off (the after-send wait says what to do)
+    if (this.unitState.get()?.phase === "after-send") return false;
     return !!this.seen("fw").broke;
   }
   /** a store broke off: which slot or bank, and how far it got */
@@ -509,7 +525,7 @@ export class Model {
   private link(port: Port) {
     // the outcome of a send belongs to the kind of unit it went to: never beside the other's
     if (this.lastSendDemo !== null && this.lastSendDemo !== (this.mode === "demo") && this.fw.result) this.fw = { ...this.fw, result: "", error: "", done: 0, total: 0, msLeft: 0 };
-    if (this.lastSendDemo !== (this.mode === "demo")) this.cutBefore = this.whole = false;
+    if (this.lastSendDemo !== (this.mode === "demo")) (this.cutAt = null), (this.whole = false);
     this.echoes.reset();
     const tapped = tap(port, (d, m) => {
       if (d === "out") this.echoes.out(m);
@@ -898,7 +914,7 @@ export class Model {
    *  still quiet until Ask the unit. */
   backOn(): boolean {
     if (!(this.fw.step === "restart" || (this.fw.step === "send" && ["stopped", "failed"].includes(this.fw.result))) || this.fw.busy) return false;
-    this.cutBefore = this.cut;
+    this.cutAt = this.cut ? { demo: this.mode === "demo", since: this.mode === "demo" ? null : this.cutSince } : null;
     this.fw = { ...this.fw, step: "check", error: "", afterSend: this.fw.afterSend ? "back" : "" };
     if (this.mode === "demo") this.demoQuiet = this.quietFor("check");
     else this.noteUnit();
@@ -1031,10 +1047,13 @@ export class Model {
     const demo = this.mode === "demo";
     // the send's mark, so that one cut off by a closed or reloaded tab is said at the next visit; the wait after it is the
     // real unit's record (D2)
+    // a send to your unit supersedes what any tab's earlier send left: its "broke off, nothing written" is not true any more
+    if (!demo) this.marks.supersede(FW_KEY);
     this.marks.begin(FW_KEY, { demo, real: !demo });
     this.lastSend = "running";
     this.lastSendDemo = demo;
-    this.cutBefore = this.whole = false;
+    this.cutAt = null;
+    this.whole = false;
     this.fw = { ...this.fw, busy: "sending", error: "", done: 0, total: f.messages, msLeft: f.messages * this.gapMs, result: "", afterSend: "send" };
     if (demo) this.demoQuiet = true;
     else this.unitState.set({ phase: "after-send", step: "send", since: rec?.since ?? Date.now() });
