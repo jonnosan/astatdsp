@@ -1,7 +1,7 @@
 """Novation A-Station: what the H8 sends the DSP56362 through its host port, as data. No I/O to any device.
 
-Read from OS 2.1.02's code (`gear/a-station.md`, "The DSP and its host port" and "The DSP program, from its own code";
-addresses are the H8 image's). At every boot `0x24E` calls `0x1854`, which
+Read from OS 2.1.02's code (our notes, "The DSP and its host port" and "The DSP program, from its own code"; the
+public part is https://github.com/jonnosan/jtx-undocumented-midi-details/tree/main/a-station; addresses are the H8 image's). At every boot `0x24E` calls `0x1854`, which
 
 1. pulses **port B bit 7** low then high (`0xCBA`: the DSP's reset by every sign in the code, the wiring inferred;
    nothing else in the image moves that bit),
@@ -18,7 +18,7 @@ as a data word (`00 hi lo`), wait for HF3 to drop; data words then stream to con
 channel 5 puts them there). A read-back (`0x1A60`) sends the address word with `0x80` in its top byte and reads one
 word back (the DSP reads Y:address).
 
-`HostScript` writes those steps as text for `lab/astation/dspemu/hostemu` (the dsp56300 emulator with this H8 side),
+`HostScript` writes those steps as text for our host emulator (the dsp56300 emulator with this H8 side; not public),
 and `h8_writes` expands them to the byte writes the H8 makes on its bus (`0x800000` + register).
 """
 
@@ -225,7 +225,7 @@ def signed24(w):
 def saw_check(samples, step, span):
     """Check output words against a sawtooth that moves by `step` every sample and wraps by `span` (2**24 times its
     gain): each difference must be `step` or `step - span`, exactly. Returns (wraps, bad), `bad` being the indexes
-    whose difference is neither. Used on the emulator's output of lab/astation/dspemu/tone.asm."""
+    whose difference is neither. Used on the emulator's output of our test tone program (not public)."""
     vals = [signed24(w) for w in samples]
     wraps, bad = 0, []
     for i in range(1, len(vals)):
@@ -237,7 +237,7 @@ def saw_check(samples, step, span):
     return wraps, bad
 
 
-# The staging blob for the proposed 3.0.04 monitor op "load DSP" (design: gear/a-station-patch.md, "Loading a DSP
+# The staging blob for the proposed 3.0.04 monitor op "load DSP" (design: our patch notes, not public, "Loading a DSP
 # program of ours"). Not in any OS that exists; nothing sends it. H8 RAM 0xB3F0-0xE7FF is free (the stock code's highest
 # RAM address is 0xB3EE, static map; peeks on 3.0.01 and 3.0.03 agree; 3.0.03's monitor starts at 0xE800). Two regions in it:
 STAGE = 0xB400               # the blob: 0xB400-0xDFFF
@@ -400,7 +400,7 @@ def blob_script(blob, nonce, addr=STAGE, n=None):
     return s.forget()
 
 
-# Op 0C "back to stock" (dspload.s dl_stock; gear/a-station-patch.md O4). The OS's own copy of the stock program and
+# Op 0C "back to stock" (dspload.s dl_stock; our patch notes, not public, O4). The OS's own copy of the stock program and
 # its exponential table (image 0x7952-0x9C55, D5 and D6) is what dl_stock streams, after checking its CRC.
 STOCK_IMAGE = (BOOT_IMAGE, EXP_IMAGE + 3 * EXP_WORDS)
 

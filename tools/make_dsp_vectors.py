@@ -1,9 +1,12 @@
-"""Staging blobs made by tools/studiotools/devices/astation_dsp.py (jtx-studio), for astatdsp's tests/dsp.test.ts, which holds
-src/dsp/blob.ts to them byte for byte. Also some blobs parse_blob refuses, with the refusal code, and the exponential table
-computed the same way as src/dsp/blob.ts expTable (Python's own arithmetic, as a second opinion).
+"""Staging blobs made by our astation_dsp.py, for astatdsp's tests/dsp.test.ts, which holds src/dsp/blob.ts to them byte
+for byte. Also some blobs parse_blob refuses, with the refusal code, and the exponential table computed the same way as
+src/dsp/blob.ts expTable (Python's own arithmetic, as a second opinion).
 
-    JTX=/Users/jonno/src/jtx-studio-astadsp
-    $JTX/tools/.venv/bin/python -I tools/make_dsp_vectors.py tests/vectors/dsp.json $JTX/tools
+As written it imports `studiotools.devices.astation_dsp` from our own studio tools, which are not public: the second
+argument is the folder that holds `studiotools`. Outside it, the same module is in this repo as `firmware/astation_dsp.py`
+(change the import to `import astation_dsp as d` and pass `firmware` as the second argument).
+
+    python3 -I tools/make_dsp_vectors.py tests/vectors/dsp.json PATH/TO/studiotools/parent
 """
 import json
 import sys
@@ -64,6 +67,6 @@ refuse("past the staging RAM", small, 0x0A0B, addr=d.STAGE_END - 10, n=len(small
 refuse("odd length", small, 0x0A0B, n=len(small) - 1)
 refuse("n not the blob's length", small, 0x0A0B, n=len(small) - 2)
 refuse("too short", small[:10], 0x0A0B)
-json.dump({"from": "tools/studiotools/devices/astation_dsp.py stage_blob, crc16, parse_blob (jtx-studio), 26 Dec 2026",
+json.dump({"from": "astation_dsp.py in our studio tools (not public; the same module as firmware/astation_dsp.py), stage_blob, crc16, parse_blob, 26 Dec 2026",
            "blobs": cases, "refusals": refusals, "exp": EXP}, open(sys.argv[1], "w"), indent=0)
 print(len(cases), "blobs,", len(refusals), "refusals; brass1-like blob", len(blob), "bytes")

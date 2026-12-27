@@ -1,8 +1,8 @@
 /** The 128 bytes of an A-Station program, as a player reads them: grouped as oscillators, mixer, filter, envelopes, LFOs,
  *  effects, arpeggiator, voice and the wheels, each value in real units where we know them (G1).
  *
- *  Sources: which CC or NRPN each byte answers to is read from OS 2.1.02's own map (jtx-studio `lab/astation/txmap.py`, the
- *  receive map at 0xA4AE, its inverse at 0xA33A); the meanings are the manual's lists, paraphrased (gear/a-station.md "CCs"), and
+ *  Sources: which CC or NRPN each byte answers to is read from OS 2.1.02's own map (our `txmap.py`, not public; the
+ *  receive map at 0xA4AE, its inverse at 0xA33A); the meanings are the manual's lists, paraphrased (our device notes, not public: "CCs"), and
  *  the packed bytes' fields its packed-parameter table, as facts. The studio editor set all 68 CC controls on our unit and
  *  each moved the byte this table names (10 Dec 2026). Times and frequencies use params.ts's curves, which were not measured
  *  on the unit: they are shown with "≈". A byte or bit whose meaning nobody has written down says "unknown". */

@@ -1,11 +1,11 @@
-"""Build A-Station OS 3.0.01, 3.0.02 or 3.0.03 (Novation's 2.1.02 plus the SysEx monitor in mon.s). Reads and writes files only;
+"""Build A-Station OS 3.0.01, 3.0.02, 3.0.03, 3.0.04 or 3.0.05 (Novation's 2.1.02 plus the SysEx monitor in mon.s). Reads and writes files only;
 sends nothing to any device.
 
-    python3 -I lab/astation/monitor/build.py STOCK.syx OUTDIR [--version 3.0.02]
+    python3 -I build.py STOCK.syx OUTDIR [--version 3.0.05]
 
 3.0.01 (the default) is the monitor alone. **3.0.02** adds demo-song MIDI out: the demo player sends channel-10
 events out of MIDI OUT instead of playing them (hook 0x4D1E, `demo_ev` in mon.s), named astat3002-mon.*.
-**3.0.03** (DESIGN-3.0.03.md) adds the song's settings meta (channels out, loop, clock out), notes-off at stop, MIDI
+**3.0.03** (its design is in our notes, not public) adds the song's settings meta (channels out, loop, clock out), notes-off at stop, MIDI
 in while the demo plays, following incoming clock, FA/FB/FC, and monitor ops 04-08: seven more instruction hooks
 (jsr: the stock call moves into the hook, which goes on to it) and six handler pointers in RAM tables (the song
 metas at 0xA600, the system messages at 0x9CC4), each checked against its stock bytes as the others are. Its
@@ -13,23 +13,27 @@ monitor is at 0xE800, not 0xF000: it is too big for 0xF000-0xFA3F (the image may
 RAM only up to about 0xB3EE (the image's tail from 0xA800 is zeros, copied to RAM at boot as the rest is).
 
 **3.0.04 (UNTESTED: emulated only, never flashed)** adds monitor ops 09-0B (load a DSP program of ours, DSP write,
-DSP read) and the gate that holds the stock host-port senders off while our program runs (gear/a-station-patch.md,
-"Loading a DSP program of ours"). dspload.s is linked on its own at 0xE000 (astation_dsp.STUBS), so the bytes in
-the image are the bytes the RAM-only trial on 3.0.03 pokes (ram_trial.py); mon.s gets its entry points by --defsym.
+DSP read) and the gate that holds the stock host-port senders off while our program runs (our patch notes, not
+public, "Loading a DSP program of ours"). dspload.s is linked on its own at 0xE000 (astation_dsp.STUBS), so the bytes in
+the image are the bytes the RAM-only trial on 3.0.03 pokes (our trial script, not public); mon.s gets its entry points by --defsym.
 The four gate entries (0x19C4, 0x1A20, 0x190C, 0x1A60) become `jmp @stub`: each displaced instruction is longer
 than the 4 bytes overwritten, so ALL its bytes (6 or 8) are checked against stock, the stub's own copy of it is
 checked against the same bytes, the stub's jump back must land on the resume address, and no branch or jump in
 the stock code may land inside the displaced bytes; any difference refuses the build. Its files are named
-astat3004-mon-UNTESTED.*, and send_os.py's allow-list does not know them. Also op 0C, back to the stock DSP program
+astat3004-mon-UNTESTED.*, and our own sender's allow-list does not know them. Also op 0C, back to the stock DSP program
 (dspload.s dl_stock): its own section, linked at astation_dsp.STOCK_AT above the monitor and written to dspstock.bin,
 so dspload.bin (the .text at 0xE000) stays the bytes the RAM-only trial poked (TRIAL_DSPLOAD_SHA256; build.txt says
 whether it still is); the stock code it calls (STOCK_CALLS) is checked against the stock bytes.
+
+**3.0.05** is 3.0.04 plus monitor ops 0D/0E (staging a DSP program in pieces): mon.s's .ops5 section, linked at
+0xDE00 (OPS5), the top 512 bytes of the staging RAM. Its files are named astat3005-mon-UNTESTED.* (the build's name
+for it; how far it has been tried on a unit is in TESTED.md). Without --version the build is 3.0.01.
 
 STOCK.syx must be Novation's astat2102.syx (checked by SHA-256). OUTDIR gets astat300N-mon.syx (the update
 file), astat300N-mon.bin (the image), mon.lst (the monitor's listing at its address) and build.txt (every check).
 Everything is built in a temporary folder inside OUTDIR and moved into place only once every check has passed, so
 a failed build leaves OUTDIR as it was (never a new dspload.bin beside an old dspload.syms).
-Nothing of Alesis/Novation goes in git: OUTDIR belongs in reference/ (firmware-read W1).
+Nothing of Novation's goes in git: put OUTDIR outside the repository.
 
 Changes to the 2.1.02 image, every one checked against the stock bytes before it is made:
   0x0104  image length 0xA800 -> 0xFA40 (143 blocks of 448). The writer stores the image's 32-bit sum right
@@ -55,11 +59,22 @@ import os_file  # noqa: E402
 import astation_dsp as dsp  # noqa: E402  (3.0.04: the spec dspload.s is built from)
 
 STOCK_SHA256 = '88619a106a9599fd43b3bfb8e2b17a4fd54f8d46bc9cdc40d8013bbfb9222d58'
-AS = os.path.expanduser('~/.local/h8300-elf/bin/h8300-elf-as')
-LD = os.path.expanduser('~/.local/h8300-elf/bin/h8300-elf-ld')
-OBJCOPY = os.path.expanduser('~/.local/binutils-multi/bin/h8300-elf-objcopy')
-OBJDUMP = os.path.expanduser('~/.local/binutils-multi/bin/h8300-elf-objdump')
-NM = os.path.expanduser('~/.local/binutils-multi/bin/h8300-elf-nm')
+# binutils for h8300-elf, found when used: first in H8300_PREFIX (one or more folders, separated as in PATH, each
+# holding h8300-elf-as and the rest), then on PATH
+AS, LD, OBJCOPY, OBJDUMP, NM = 'h8300-elf-as', 'h8300-elf-ld', 'h8300-elf-objcopy', 'h8300-elf-objdump', 'h8300-elf-nm'
+TOOLS = (AS, LD, OBJCOPY, OBJDUMP, NM)
+
+
+def tool(name):
+    """The path of binutils tool `name`: from H8300_PREFIX's folders, then PATH; stops the build if it isn't there."""
+    for d in filter(None, os.environ.get('H8300_PREFIX', '').split(os.pathsep)):
+        for p in (os.path.join(d, name), os.path.join(d, 'bin', name)):
+            if os.access(p, os.X_OK):
+                return p
+    p = shutil.which(name)
+    if not p:
+        sys.exit(f'{name} not found: put binutils for h8300-elf on PATH, or set H8300_PREFIX to the folder(s) that hold it')
+    return p
 
 BASE = 0xF000
 BASES = {'3.0.03': 0xE800, '3.0.04': 0xE800, '3.0.05': 0xE800}   # 3.0.03 is too big for 0xF000-0xFA3F; stock uses RAM only up to about 0xB3EE
@@ -97,10 +112,10 @@ DL_BASE, DL_END = dsp.STUBS, dsp.STUBS_END   # dspload.s, below the monitor
 DL_STACK, DL_STACK_SIZE = dsp.STUBS_END, 0x100  # dspload's own stack: its top, and the bytes below it kept free of code
 STOCK_AT, STOCK_END = dsp.STOCK_AT, dsp.STOCK_END   # dspload.s's .stock section (dl_stock, op 0C), above the monitor
 # dspload.s's .text as poked to 0xE000 by the RAM-only trial on 3.0.03 on 26 Dec 2026 (and still there until a power
-# cycle): reference/captures/astation-2026-12-26/trial-run.log. dl_stock is in a section of its own so these stay
+# cycle), as our own capture of that run (not public) shows. dl_stock is in a section of its own so these stay
 TRIAL_DSPLOAD_SHA256 = '2cbc94988918e56488c912e1208100c73c041dddb56d95a4f832de402c58eada'
-# the stock code dl_stock calls once the stock program answers (gear/a-station-patch.md O4): name: (entry, the stock
-# bytes there, what it is); each checked against the stock image, and the 3.0.03 image by ram_trial.py
+# the stock code dl_stock calls once the stock program answers (our patch notes, not public, O4): name: (entry, the stock
+# bytes there, what it is); each checked against the stock image, and the 3.0.03 image by our trial script
 STOCK_CALLS = {
     'S_VOICES': (0x4EF6, 'sha256:b32c6f9ddee5ce14e38e5e6df1493a17234f8892a9727b371294a7b7212f7c40:6', '0x4EF4 after its 1/n table: the voice table as at boot, Y:0x2D'),
     'S_2C': (0x7750, 'sha256:ac29600afdd63f52c7192c054138857f4ec7bbc1d9f3a7335ad9369e179cd1c8:6', 'Y:0x2C = r6h (the edit of 0xA321, 0x37E6)'),
@@ -113,14 +128,14 @@ STOCK_CALLS = {
     'S_CTRL': (0x5220, 'sha256:15e8972842e3fbefefc2bddc4851bcdbb99ff6b39feafc9c8d971d6d63659dfb:6', 'X:0x14-0x16 from 0xA664, 0xA665, 0xA667'),
 }
 STOCK_DATA = {'A_2C': 0xA321, 'A_CTL1': 0xA664, 'A_CTL2': 0xA665, 'A_CTL3': 0xA667}
-# the gate (3.0.04): entry: (all the displaced bytes, stub, resume address). gear/a-station-patch.md H1-H4
+# the gate (3.0.04): entry: (all the displaced bytes, stub, resume address). Our patch notes (not public) H1-H4
 GATES = {
     0x19C4: ('sha256:c6b99716cfbac0c8ac520d7444d2a1efb7b42dce9bce91d64d25e10b2d2ff5f8:6', 'dl_h1', 0x19CA),          # mov.l #0x800000,er5      (write, cached address)
     0x1A20: ('sha256:daaa06f8abcb2bf46c2ec3a6a9c8e51eec421f9e5d3322054159ac76059b1c20:8', 'dl_h2', 0x1A28),      # mov.b @(4:32,er5),r0l    (next data word)
     0x190C: ('sha256:daaa06f8abcb2bf46c2ec3a6a9c8e51eec421f9e5d3322054159ac76059b1c20:8', 'dl_h3', 0x1914),      # the same                 (address handshake)
     0x1A60: ('sha256:c6b99716cfbac0c8ac520d7444d2a1efb7b42dce9bce91d64d25e10b2d2ff5f8:6', 'dl_h4', 0x1A66),          # mov.l #0x800000,er5      (read-back)
 }
-CODE_END = 0x786E    # the H8 code ends here; the DSP program and the tables follow (gear/a-station.md D1-D7)
+CODE_END = 0x786E    # the H8 code ends here; the DSP program and the tables follow (see https://github.com/jonnosan/jtx-undocumented-midi-details/tree/main/a-station)
 
 def stock_len(want):
     """A stock fragment as this public copy holds it: 'sha256:<hash>:<length>' (never the bytes)."""
@@ -137,6 +152,8 @@ OPCODE = {'jmp': b'\x5a', 'jsr': b'\x5e', 'long': b'\x00'}
 
 
 def run(*cmd):
+    if cmd[0] in TOOLS:
+        cmd = (tool(cmd[0]), *cmd[1:])
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode:
         sys.exit(f'{cmd[0]} failed:\n{r.stdout}{r.stderr}')
@@ -335,7 +352,7 @@ def build(stock_path, out, ver, final):
     o5 = ver == '3.0.05'
     if dl:
         log.append('UNTESTED: OS 3.0.05 (ops 0D/0E) is emulated only and has never been flashed' if o5 else
-                   'UNTESTED: OS 3.0.04 is emulated only and has never been flashed; send_os.py knows it (flash prep, gear/a-station-patch.md F1-F8)')
+                   'UNTESTED: OS 3.0.04 is emulated only and has never been flashed; our own sender knows it (flash prep, in our notes, not public)')
         log += check_stock_calls(img, 'the stock image')
         dobj, delf, dl_code, dl_syms = link(os.path.join(HERE, 'dspload.s'), DL_BASE, 'dl_load', out,
                                             dl_defsyms(img), stock=STOCK_AT)

@@ -1,6 +1,6 @@
-"""Requests built by lab/astation/monitor/mon_client.py (jtx-studio-astadsp), for astatdsp's tests/device.test.ts."""
+"""Requests built by our monitor client, mon_client.py (not public), for astatdsp's tests/device.test.ts."""
 import json, sys
-sys.path.insert(0, sys.argv[2])  # python3 -I tools/make_vectors.py tests/vectors/monitor.json PATH/lab/astation/monitor
+sys.path.insert(0, sys.argv[2])  # python3 -I tools/make_vectors.py tests/vectors/monitor.json PATH/TO/mon_client's/folder
 import mon_client as m
 cases = []
 def add(name, op, addr=0, payload=b'', n=None):
@@ -42,5 +42,5 @@ rep('refused load no answer', H + '7f0907f7')
 rep('refused gate not now', H + '7f0e09f7')
 d = bytes(range(31)); rep('panel', H + '47' + ''.join(f'{x >> 4:02x}{x & 15:02x}' for x in d) + 'f7')
 pk = bytes([0x4E, 0x4F, 0x56]); rep('peek 3', H + '41' + bytes(m.b7(0x110, 4)).hex() + bytes(m.b7(3, 2)).hex() + ''.join(f'{x >> 4:02x}{x & 15:02x}' for x in pk) + 'f7')
-json.dump({'from': 'lab/astation/monitor/mon_client.py request() and parse(), 26 Dec 2026', 'requests': cases, 'replies': replies}, open(sys.argv[1], 'w'), indent=1)
+json.dump({'from': 'our monitor client mon_client.py (not public), request() and parse(), 26 Dec 2026', 'requests': cases, 'replies': replies}, open(sys.argv[1], 'w'), indent=1)
 print(len(cases), len(replies))

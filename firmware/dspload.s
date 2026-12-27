@@ -2,30 +2,30 @@
 ; H8/300H, advanced mode. Linked at 0xE000 (astation_dsp.STUBS) by build.py, for two uses with the same bytes:
 ;   - OS 3.0.04 (UNTESTED, never flashed): in the image; build.py points the four gate entries here and mon.s's
 ;     ops 09/0A/0B call dl_load/dl_write/dl_read;
-;   - the RAM-only first try on 3.0.03 (ram_trial.py, a dry run): poked to 0xE000, dl_install run with monitor
+;   - the RAM-only first try on 3.0.03 (our trial script, a dry run; not public): poked to 0xE000, dl_install run with monitor
 ;     op 03 (call) to point the gate entries here, then dl_load run with op 03.
 ; dl_stock (op 0C, back to the stock program) is in a section of its own, .stock, linked at STOCK_AT above the
 ; monitor, so the .text above stays byte for byte what the RAM-only trial poked on 26 Dec 2026 (build.py checks its
-; sha256) and the second RAM-only trial (ram_trial.py stock) pokes only dl_stock.
-; Design: gear/a-station-patch.md, "Loading a DSP program of ours" (L1-L6, H1-H4, C1-C6, B1-B5, O1-O3).
-; Spec of every check and of every bus access: tools/studiotools/devices/astation_dsp.py (parse_blob, blob_script,
-; h8_writes). Emulated only (dspload_test.py); nothing here has run on the unit.
+; sha256) and the second RAM-only trial (its stock run) pokes only dl_stock.
+; Design: our patch notes (not public), "Loading a DSP program of ours" (L1-L6, H1-H4, C1-C6, B1-B5, O1-O3).
+; Spec of every check and of every bus access: astation_dsp.py, here in firmware/ (parse_blob, blob_script,
+; h8_writes). Emulated only (in our own tests, not public); nothing here has run on the unit.
 ;
 ; Every wait of ours has two limits: TIMEOUT ms by the 1 kHz counter MSCNT, and 65,536 polls (if that counter
 ; stands still, for instance with interrupts masked); the wait for the program's init (HF3 dropping) READY_TIMEOUT
-; ms and READY_ROUNDS x 65,536 polls. The stock waits have none (gear/a-station.md, "No timeouts"). After any
+; ms and READY_ROUNDS x 65,536 polls. The stock waits have none (our notes, "No timeouts"). After any
 ; timeout the gate is on, the stock cache is forgotten and dl_dead is set: dl_write and dl_read then refuse 7 at
 ; once (the DSP may still hold a late word or HF3), until dl_load resets the DSP again.
 ;
 ; The host-port layout, the regions, the limits and the gate's resume addresses are not defined here: build.py
-; passes them by --defsym from studiotools.devices.astation_dsp and its own GATES table, so the H8 code and the
+; passes them by --defsym from astation_dsp.py and its own GATES table, so the H8 code and the
 ; spec (parse_blob, h8_writes) can't drift apart: HOST ICR ISR TXH TXM TXL PBDR SHADOW STAGE STAGE_END HEAD XY_LIM
 ; MAX_RUN TIMEOUT READY_TIMEOUT READY_ROUNDS DLY_PASSES DLY_COUNT H1_AT..H4_AT H1_RES..H4_RES DL_STACK; for dl_stock
 ; BOOT_AT BOOT_WORDS EXP_AT STOCK_LEN STOCK_CRC EXP_ADDR EXP_WORDS RECIP_ADDR RECIP_WORDS, the stock entries S_* and
 ; the stock bytes A_* (build.py STOCK_CALLS, STOCK_DATA, each checked against the stock image).
 ;
 ; The stack: the OS's stack is on-chip RAM 0xFFFF10 down to 0xFFFE86 (0xFFFE80-0xFFFE85 are variables), 138 bytes,
-; with about 70 left when the monitor's op runs (gear/a-station-patch.md L7). So dl_load, dl_write, dl_read and
+; with about 70 left when the monitor's op runs (our patch notes, not public, L7). So dl_load, dl_write, dl_read and
 ; dl_install move to a stack of their own at once (ENTER: the caller's er7 kept in dl_sp, er7 = DL_STACK, the top of
 ; 0xE000-0xE7FF; build.py keeps 256 bytes below it free of code), and dl_out moves back: on the OS's stack they cost
 ; only the call's 4 bytes. Interrupts taken meanwhile push onto ours, which is sized for that.

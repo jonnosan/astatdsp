@@ -7,12 +7,14 @@
  *    disconnects and lets go. Without Web Locks a heartbeat mark (`astatdsp:driver`, marks.ts) stands in: no tab connects a real
  *    unit while another tab's mark is fresh. The demo unit opens no port and needs none of this.
  *  - `UnitState`: the record `astatdsp:unit-state` = {phase, step, since}, set from the moment the owner reaches update mode
- *    (step 5) until their own word with the real unit connected in the driving tab (model.ts). In storage, so a reload or another
- *    tab reads it; in this tab's memory too, so that a storage that refuses keeps it for as long as the tab is open. */
-import { Marks } from "./marks.js";
+ *    (step 5), whatever is connected, until their own word with the real unit connected in the driving tab (model.ts). In storage, so a reload
+ *    or another tab reads it; in this tab's memory too, so that a storage that refuses keeps it for as long as the tab is open. */
+import { FW_KEY, Marks } from "./marks.js";
 
 export const DRIVER = "astatdsp:driver";
 export const UNIT_KEY = "astatdsp:unit-state";
+/** set once a real unit is connected to the page in this browser */
+export const SEEN_KEY = "astatdsp:real-unit-seen";
 /** how long "Use this tab instead" waits for the other tab to let go */
 export const TAKE_OVER_MS = 4000;
 
@@ -65,7 +67,42 @@ export class UnitState {
       return false;
     }
   }
-  /** Only by the owner's word, with the real unit connected in the driving tab (model.ts). */
+  private seenHere = false;
+  /** Whether a real unit may ever have been connected to this page in this browser. `astatdsp:real-unit-seen` is new (the
+   *  0.2.0 page never wrote it), so the traces an older page leaves count too: the kit's remembered ports (`midi-ports:`
+   *  followed by a page's address: a port was chosen) and a firmware send's mark for a real unit (`astatdsp:fw-send` with
+   *  `real: true`, or an older page's bare time). Any of them, or storage that can't be read, counts as seen: the page then
+   *  never offers to forget a record. */
+  realSeen(): boolean {
+    if (this.seenHere) return true;
+    try {
+      const ls = globalThis.localStorage;
+      if (!ls) return false;
+      if (ls.getItem(SEEN_KEY) === "1") return true;
+      if (ls.getItem(`midi-ports:${globalThis.location?.pathname ?? ""}`) !== null) return true;
+      const n = typeof ls.length === "number" && typeof ls.key === "function" ? ls.length : 0;
+      for (let i = 0; i < n; i++) if (ls.key(i)?.startsWith("midi-ports:")) return true;
+      const raw = ls.getItem(FW_KEY);
+      if (raw) {
+        const v: unknown = JSON.parse(raw);
+        if (typeof v === "number") return true;
+        if (v && typeof v === "object" && Object.values(v as Record<string, unknown>).some((m) => !!m && typeof m === "object" && (m as { real?: unknown }).real === true)) return true;
+      }
+      return false;
+    } catch {
+      return true;
+    }
+  }
+  markRealSeen() {
+    this.seenHere = true;
+    try {
+      localStorage.setItem(SEEN_KEY, "1");
+    } catch {
+      /* the storage refuses: this tab's memory keeps it */
+    }
+  }
+  /** Only by the owner's word, with the real unit connected in the driving tab (model.ts), or `forgetRecord` for an update-mode
+   *  record the owner says came from reading the steps only, with no trace of a real unit here. */
   clear() {
     this.memory = null;
     this.saved = true;
@@ -137,7 +174,7 @@ export class Driver {
     if (this.held) return true;
     // without Web Locks the tabs see each other only through the storage: with that refusing too, no tab may drive the unit
     if (!this.locks && !storageWorks()) {
-      this.refused = "This browser can't make sure only one tab of the page drives your unit (no Web Locks, and it refuses to keep site data). Allow site data for this page, or use Chrome or Edge.";
+      this.refused = "This browser can't make sure only one tab of the page drives your unit (no Web Locks, and it refuses to keep site data). Allow site data for this page, or use Chrome.";
       this.blocked = true;
       this.hooks.tell();
       return false;

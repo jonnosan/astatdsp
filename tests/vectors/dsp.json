@@ -1,5 +1,5 @@
 {
-"from": "tools/studiotools/devices/astation_dsp.py stage_blob, crc16, parse_blob (jtx-studio), 26 Dec 2026",
+"from": "astation_dsp.py in our studio tools (not public; the same module as firmware/astation_dsp.py), stage_blob, crc16, parse_blob, 26 Dec 2026",
 "blobs": [
 {
 "name": "the vectors only, nonce 0",

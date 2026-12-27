@@ -154,12 +154,10 @@ describe("2: the firmware steps after a send", () => {
     await m.sendFile();
     expect(m.fw.step).toBe("restart");
     const out = outgoing(m);
-    for (const s of ["for-me", "risks", "backup", "file", "back", "check"] as const) expect([s, m.fwGo(s)]).toEqual([s, false]);
-    expect(m.fw.step).toBe("restart");
-    // Nothing happens? is read without ending the wait
-    expect(m.fwGo("trouble")).toBe(true);
-    expect(m.isQuiet).toBe(true);
-    expect(m.fwGo("for-me")).toBe(false);
+    expect(m.fwGo("check")).toBe(false); // step 8 only by It is back on
+    // steps 1 to 4, Going back and Nothing happens? are read without ending the wait
+    for (const s of ["for-me", "risks", "backup", "file", "back", "trouble"] as const) expect([s, m.fwGo(s), m.isQuiet]).toEqual([s, true, true]);
+    expect(m.fwGo("check")).toBe(false);
     // update mode again: no "It isn't in update mode" once a send has finished
     expect(m.fwGo("mode")).toBe(true);
     expect(m.canLeaveUpdateMode).toBe(false);
@@ -171,7 +169,9 @@ describe("2: the firmware steps after a send", () => {
     expect(m.backOn()).toBe(true);
     expect(m.fw.step).toBe("check");
     expect(m.isQuiet).toBe(true);
-    expect(m.fwGo("for-me")).toBe(false);
+    expect(m.fwGo("for-me")).toBe(true);
+    expect(m.isQuiet).toBe(true);
+    expect(m.fwGo("check")).toBe(true);
     await sleep(1500);
     expect(out).toEqual([]);
     m.unit!.switchOn();
@@ -188,8 +188,9 @@ describe("2: the firmware steps after a send", () => {
     await send;
     expect(m.fw.result).toBe("stopped");
     expect(m.isQuiet).toBe(true);
-    expect(m.fwGo("for-me")).toBe(false);
-    expect(m.fwGo("file")).toBe(false);
+    expect(m.fwGo("for-me")).toBe(true); // readable; the quiet stays
+    expect(m.fwGo("file")).toBe(true);
+    expect(m.isQuiet).toBe(true);
     expect(m.fwGo("mode")).toBe(true);
     expect(m.canLeaveUpdateMode).toBe(false);
     expect(m.isQuiet).toBe(true);

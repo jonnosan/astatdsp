@@ -1,6 +1,6 @@
 /** The staging blob OS 3.0.05's op 09 loads a DSP program of ours from, as bytes. Pure: no port, no timers.
  *
- *  A port of `tools/studiotools/devices/astation_dsp.py` (jtx-studio): `crc16`, `bootstrap`, `check_program`, `dsp_address`,
+ *  A port of our `astation_dsp.py` (in this repo as `firmware/astation_dsp.py`): `crc16`, `bootstrap`, `check_program`, `dsp_address`,
  *  `stage_blob` and `parse_blob`, check for check and in the same order, so the demo unit refuses what the unit's `dl_load`
  *  refuses. `tests/vectors/dsp.json` holds blobs made by that file; `tests/dsp.test.ts` holds this one to them byte for byte.
  *

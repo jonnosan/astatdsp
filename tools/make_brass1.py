@@ -3,7 +3,7 @@ source's sha256. Off line: nothing here talks to a device.
 
     python3 -I tools/make_brass1.py DSPASM [dsp/brass1.asm] [src/dsp/brass1.ts]
 
-DSPASM: jtx-studio's reference/roms/a-station-os-2.1.02/dsp56300-emu/bin/dspasm (built by lab/astation/dspemu/build.sh).
+DSPASM: a dspasm (DSP56300 assembler) you have built yourself, for instance kept beside your own copy of Novation's OS file.
 `dspasm SRC OUT.p LST` writes OUT.p as 3-byte big-endian words from the lowest org on; its first stdout line is
 "load ADDR words COUNT".
 """

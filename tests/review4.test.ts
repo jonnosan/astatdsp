@@ -79,16 +79,17 @@ async function atSendReal(m: Model, sent: Uint8Array[]) {
 }
 
 describe("1: the update-mode quiet before a send ends only by the owner's word (F1)", () => {
-  it("refuses steps 1 to 4 and Going back at step 6, with the reason, and sends nothing (probe back4)", async () => {
+  it("keeps steps 1 to 4 and Going back readable at step 6, says why the page is quiet, and sends nothing (probe back4)", async () => {
     const sent = withMidi();
     const m = model();
     await atSendReal(m, sent);
     for (const s of ["for-me", "risks", "backup", "file", "back"] as const) {
-      expect([s, m.fwStepWhy(s)]).toEqual([s, LEAVE_QUIET_WHY]);
-      expect([s, m.fwGo(s)]).toEqual([s, false]);
+      expect([s, m.fwStepWhy(s)]).toEqual([s, ""]);
+      expect([s, m.fwGo(s), m.fw.step, m.isQuiet]).toEqual([s, true, s, true]);
     }
-    expect(m.message).toBe(LEAVE_QUIET_WHY);
-    expect(m.fw.step).toBe("send");
+    expect(m.stepsWhy).toBe(LEAVE_QUIET_WHY);
+    await expect(m.backup("globals")).resolves.toBe(null); // step 3's buttons send nothing
+    expect(m.fwGo("send")).toBe(true);
     // Nothing happens? and step 8 keep it; step 5 offers the way out
     expect(m.fwGo("trouble")).toBe(true);
     expect(m.fwGo("check")).toBe(true);
@@ -148,8 +149,9 @@ describe("1: the update-mode quiet before a send ends only by the owner's word (
     expect(b.fw.step).toBe("send");
     expect(b.tab).toBe("Firmware");
     expect(b.stepsWhy).toBe(LEAVE_QUIET_WHY);
-    expect(b.fwGo("file")).toBe(false);
+    expect(b.fwGo("file")).toBe(true); // readable; Connect takes the steps back to where the record says
     await b.connect();
+    expect(b.fw.step).toBe("send");
     expect(b.isQuiet).toBe(true);
     await sleep(1500);
     expect(sent.map(hex)).toEqual([]);
@@ -189,9 +191,9 @@ describe("1: the update-mode quiet before a send ends only by the owner's word (
     await atSendReal(m, sent);
     await m.disconnect();
     m.go("Start");
-    expect(m.fwGo("for-me")).toBe(false); // Start's "Show me how": the steps aren't put back meanwhile
+    expect(m.fwGo("for-me")).toBe(true); // Start's "Show me how": readable, the record stays
     m.startDemo("3.0.05"); // the header's Demo unit (nothing connected, so nothing asked)
-    expect(m.fw.step).toBe("send");
+    expect(m.fw.step).toBe("for-me"); // the step being read: the demo unit is not held by your unit's record
     expect(m.unitRecord).not.toBe(null); // your unit's record stays (a fresh demo unit, outside the Firmware tab, is not quiet)
     await m.connect();
     await sleep(1500);

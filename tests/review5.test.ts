@@ -6,7 +6,7 @@
  *    refuses while a job, an update-mode quiet or an after-send wait runs there.
  *  - D2 the quiet belongs to the real unit: the record `astatdsp:unit-state`, set as the owner reaches update mode whatever is
  *    connected (not with the demo unit connected), cleared only by the owner's word with the real unit connected in the
- *    driving tab; while it is set nothing reaches a real unit but the firmware send at step 6 and the ping Ask the unit leads
+ *    driving tab; every step can be read meanwhile, only what would send waits; while it is set nothing reaches a real unit but the firmware send at step 6 and the ping Ask the unit leads
  *    with.
  *  - D3 a save from the Sounds list is not "I have the backup file".
  *  - D4 a port recheck during a brass1 load or back to stock leaves the result line.
@@ -270,16 +270,17 @@ describe("D1: one tab drives the unit", () => {
 });
 
 describe("D2: the update-mode quiet belongs to the real unit", () => {
-  it("A1: step 5 reached with no unit connected sets the record; step 4 is refused; Your unit then gets nothing", async () => {
+  it("A1: step 5 reached with no unit connected sets the record; step 4 can be read but sends nothing; Your unit then gets nothing", async () => {
     const r = realUnit();
     const m = model();
     m.go("Firmware");
     for (const s of ["for-me", "risks", "backup", "file", "mode"] as const) expect(m.fwGo(s)).toBe(true);
     expect(m.unitRecord).toMatchObject({ phase: "update-mode", step: "mode" });
     atSEnd(r.u);
-    expect(m.fwGo("file")).toBe(false);
-    expect(m.message).toBe(LEAVE_QUIET_WHY);
-    expect(m.message).toMatch(/Two ways out/);
+    expect(m.fwGo("file")).toBe(true); // readable with the record set
+    expect(m.stepsWhy).toBe(LEAVE_QUIET_WHY);
+    expect(m.stepsWhy).toMatch(/Two ways out/);
+    expect(m.unitRecord).toMatchObject({ phase: "update-mode" });
     await m.connect();
     expect(m.isQuiet).toBe(true);
     await sleep(1200);
@@ -306,8 +307,9 @@ describe("D2: the update-mode quiet belongs to the real unit", () => {
     atSEnd(r.u);
     m.go("Start");
     expect(m.startDemo("3.0.05", { then: () => m.go("Play") })).toBe(true);
-    await until(() => m.linked); // the demo unit plays as usual
+    await until(() => m.linked); // the demo unit plays as usual, its steps readable
     expect(m.unitRecord).not.toBe(null);
+    for (const s of ["for-me", "risks", "backup", "file", "back"] as const) expect([s, m.fwStepWhy(s)]).toEqual([s, ""]);
     await m.disconnect();
     await m.connect();
     await sleep(1200);
@@ -338,7 +340,7 @@ describe("D2: the update-mode quiet belongs to the real unit", () => {
     await m.check();
     expect(m.fw.result).toMatch(/OS 3\.0\.05/);
     expect(m.unitRecord).toMatchObject({ phase: "update-mode" });
-    expect(m.fwGo("for-me")).toBe(false);
+    expect(m.fwGo("for-me")).toBe(true); // the demo is never held by your unit's record
     await m.disconnect();
     await m.connect();
     await sleep(1200);
@@ -404,7 +406,8 @@ describe("D2: the update-mode quiet belongs to the real unit", () => {
     a.startDemo("3.0.05");
     a.notInUpdateMode(); // the demo unit's word: not your unit's
     a.go("Start");
-    expect(a.fwGo("for-me")).toBe(false); // Start's "Show me how", the Silent box's link
+    expect(a.fwGo("for-me")).toBe(true); // Start's "Show me how", the Silent box's link: readable, and the record stays
+    expect(a.unitRecord).toMatchObject({ phase: "update-mode" });
     a.forgetBrokeOff("fw");
     for (const t of TABS) a.go(t);
     a.leaving();
@@ -452,7 +455,8 @@ describe("D2: the update-mode quiet belongs to the real unit", () => {
     await sleep(300);
     const n0 = r.sent.length;
     await sweep(m);
-    for (const s of ["for-me", "risks", "backup", "file", "back"] as const) expect([s, m.fwGo(s)]).toEqual([s, false]);
+    for (const s of ["for-me", "risks", "backup", "file", "back"] as const) expect([s, m.fwGo(s)]).toEqual([s, true]); // readable
+    await sweep(m);
     expect(r.kinds(n0)).toEqual([]);
     // the send at step 6: only the file (here a file of the demo's shape, as the real one: the unit takes it)
     m.fwGo("send");
@@ -477,8 +481,8 @@ describe("D2: the update-mode quiet belongs to the real unit", () => {
     const n1 = r.sent.length;
     await m.sendFile();
     expect(m.fw.error).toMatch(/still be writing its flash/);
-    expect(m.fwGo("for-me")).toBe(false);
-    expect(m.message).toBe(LEAVE_AFTER_WHY);
+    expect(m.fwGo("for-me")).toBe(true); // readable
+    expect(m.stepsWhy).toBe(LEAVE_AFTER_WHY);
     await sweep(m);
     expect(r.kinds(n1)).toEqual([]);
     m.fwGo("restart");

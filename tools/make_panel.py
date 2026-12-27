@@ -1,5 +1,5 @@
 """Writes src/panel.json: the A-Station's front panel as data, with the geometry of the mock-up Jonno agreed (26 Dec 2026,
-jtx-studio lab/astation/webpanel/mockup.py, drawn from his photos). Labels, CCs and values come from src/params.ts at run time;
+our mock-up script, not public, drawn from photos of our unit). Labels, CCs and values come from src/params.ts at run time;
 this holds only where things are and what is printed on the face.
 
     python3 tools/make_panel.py

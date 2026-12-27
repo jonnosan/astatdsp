@@ -45,7 +45,8 @@ export function FirmwareView({ m }: { m: Model }) {
       <p class="dim">Our firmware: Novation's OS 2.1.02 plus a SysEx monitor that lets this page read the display and lights, press keys, turn knobs, and
         load DSP programs of our own. Your browser makes it from Novation's own file. About 5 minutes; the send itself takes about 72 seconds.</p>
       {m.stepsWhy && <p class="dim" id="fw-steps-why">{m.stepsWhy}{m.unitRecord && m.mode !== "unit" ? " The page keeps this for your unit whatever is connected, also after a reload or in another tab of it; asking the demo unit doesn't end it." : ""}</p>}
-      {m.isQuiet && <p class="note" id="quiet">While the unit may be in update mode the page sends nothing by itself, not even its regular check: only the file, when you press Send, and a single question when you press Check in step 8.</p>}
+      {m.canForgetRecord && <p class="note" id="fw-forget">Did you only read the steps? This note was made when step 5, 6 or 7 was opened, and no unit has been connected to this page in this browser, so the page can't tell whether your A-Station is in update mode. If you only read them, and your unit isn't in update mode, the note can go. If it may be, or you aren't sure, keep the note: connect your unit and follow step 5. <button class="btn small" id="fw-forget-record" onClick={() => m.forgetRecord()}>I only read them: forget the note</button></p>}
+      {m.isQuiet && <p class="note" id="quiet">While the unit may be in update mode the page sends nothing by itself, not even its regular check: only the file, when you press Send, and a single question when you press Ask the unit in step 8.</p>}
       <Steps steps={FW_STEPS.filter(([s]) => !APART.has(s)).map(([id, t]) => ({ id, name: t.replace(/^\d+\. /, ""), note: "", skipped: !known(id) }))} at={step} busy={!!m.fw.busy} go={(s) => m.fwGo(s as FwStep)} open={(s) => m.fwStepWhy(s as FwStep)} headId={(s) => `fw-${s}`} foot={foot}>{here}</Steps>
       <div class="row" aria-label="Other ways">{FW_STEPS.filter(([s]) => APART.has(s)).map(([s, t]) => <button key={s} id={`fw-${s}`} aria-pressed={s === step} disabled={m.fwStepRefused(s)} title={m.fwStepWhy(s) || undefined} onClick={() => m.fwGo(s)}>{t}</button>)}</div>
       {APART.has(step) && <div class="card">{here}</div>}
@@ -82,10 +83,10 @@ function ForMe() {
       <h3>Is this for me?</h3>
       <table>
         <tbody>
-          <tr><td>For</td><td>The Novation <b>A-Station</b> running OS <b>2.1.02</b> (Novation's last), or one of ours: 3.0.03, 3.0.04 or 3.0.05.</td></tr>
+          <tr><td>For</td><td>The Novation <b>A-Station</b> running OS <b>2.1.02</b> (Novation's last), or one of ours, 3.0.01 to 3.0.05.</td></tr>
           <tr><td>Not for</td><td>The K-Station (its updates are made for it alone). An A-Station on OS 1.x: first put Novation's 2.1.02 on it, with these same steps and Novation's file unchanged ("Going back"), then ours.</td></tr>
-          <tr><td>Which OS is on it</td><td>Switch it on: for less than half a second the display shows the version, <b>21</b> for 2.1, <b>30</b> for ours. Hold key 3 while switching on to see the rest after it: <b>02</b> on Novation's 2.1.02, <b>03</b>, <b>04</b> or <b>05</b> on ours.</td></tr>
-          <tr><td>You need</td><td>A computer with Chrome or Edge; a MIDI interface with both cables (your interface's OUT to the A-Station's MIDI IN, and its MIDI OUT back to your interface's IN, for the check at the end); Novation's free file (step 4).</td></tr>
+          <tr><td>Which OS is on it</td><td>Switch it on: for less than half a second the display shows the version, <b>21</b> for 2.1, <b>30</b> for ours. Hold key 3 while switching on to see the rest after it: <b>02</b> on Novation's 2.1.02, <b>01</b> to <b>05</b> on ours.</td></tr>
+          <tr><td>You need</td><td>A computer with Chrome (Edge is Chromium based but untested); a MIDI interface with both cables (your interface's OUT to the A-Station's MIDI IN, and its MIDI OUT back to your interface's IN, for the check at the end); Novation's free file (step 4).</td></tr>
           <tr><td>What is kept</td><td>Your programs and global settings: an OS update doesn't touch them. Nothing is lost.</td></tr>
           <tr><td>How long</td><td>About 5 minutes. The send takes about 72 seconds.</td></tr>
         </tbody>
@@ -127,7 +128,7 @@ function Backup({ m }: { m: Model }) {
       <h3>Back up (optional) <Untested id="backup" /></h3>
       <p>A firmware update doesn't touch your programs or global settings. If you like a copy anyway: with the unit running normally (not in update mode), connected both ways,
         the page asks it for its global settings and the sound now playing, and you keep them as files. To keep your 400 programs as a file too, save them first
-        on <Go m={m} to="Sounds" id="backup-sounds">the Sounds tab</Go> ("all 400 programs", then Read and save: about 40 seconds), then come back here.</p>
+        on <Go m={m} to="Sounds" id="backup-sounds">the Sounds tab</Go> ("all 400 programs", then Read and save: about 45 seconds), then come back here.</p>
       <Ports m={m} />
       <p class="row">
         <button class="btn" id="backup-globals" disabled={!m.session || !!busy || !!held} title={held ?? undefined} onClick={() => void get("globals")}>{busy === "globals" ? "Asking…" : "Read the global settings"}</button>

@@ -1,5 +1,5 @@
 {
- "from": "lab/astation/monitor/mon_client.py request() and parse(), 26 Dec 2026",
+ "from": "our monitor client mon_client.py (not public), request() and parse(), 26 Dec 2026",
  "requests": [
   {
    "name": "ping",

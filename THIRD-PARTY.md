@@ -5,7 +5,7 @@
 | ID | What | Licence | Where |
 |---|---|---|---|
 | B1 | [Preact](https://preactjs.com/) 11.2.0, Copyright (c) 2015-present Jason Miller | MIT, below | `node_modules/preact` |
-| B2 | jtx-panel-kit, Copyright (c) 2026 Jonno | MIT, `kit/LICENSE` | `kit/` |
+| B2 | [jtx-panel-kit](https://github.com/jonnosan/jtx-panel-kit), Copyright (c) 2026 Jonno Downes | MIT, its `LICENSE` (the build adds it to `THIRD-PARTY.txt`) | an npm git dependency, pinned to one commit in `package.json` (`node_modules/jtx-panel-kit`) |
 
 ## Used to make it, not in it
 
@@ -18,11 +18,17 @@
 | D5 | [Ghidra](https://ghidra-sre.org/), to read Novation's OS 2.1.02 and to emulate our builds | Apache-2.0 |
 | D6 | [dsp56300](https://github.com/dsp56300/dsp56300), the DSP56300 emulator: its line assembler (in our `dspasm`) assembles `dsp/brass1.asm`, and its core ran brass1 before the unit did | GPL-3.0 |
 
+## This project's licence
+
+`LICENSE` (MIT, Copyright (c) 2026 Jonno Downes) covers this project's own code and drawings. It gives no rights in
+Novation's A-Station OS, which is Focusrite's and is not in this repository.
+
 ## Novation's
 
 Novation and A-Station are Focusrite's names, used only to say what this page works with. Not made or endorsed by Novation or
-Focusrite. Nothing of their firmware is in the repo or the page: `src/firmware/recipe.ts` holds our own bytes, and for theirs
-places, lengths and a SHA-256. The owner's copy of Novation's `astat2102.syx` is changed in the owner's browser. The panel is our
+Focusrite. No Novation code or data is in the repo or the page: `src/firmware/recipe.ts` holds our own bytes, and for theirs
+places, lengths and a SHA-256. The build (`firmware/build.py`) checks a few short stock fragments by their SHA-256 only; the
+page takes the 28 stock bytes our gate stubs displace from the owner's own file. The owner's copy of Novation's `astat2102.syx` is changed in the owner's browser. The panel is our
 own drawing from photos of our unit; the demo unit's sound, display font and stored programs are ours (none of Novation's
 factory sounds is in the repo or the page). The program layout in `src/program.ts` is facts from the OS's own map and the user
 guide's lists, in our words.

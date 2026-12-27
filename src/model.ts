@@ -9,9 +9,11 @@
  *  - Held keys and notes are let go on Notes off, on disconnect and when the tab closes.
  *  - One tab drives (D1, driver.ts): only the tab holding the driver lock opens MIDI ports; the demo unit runs in any tab.
  *  - The update-mode quiet belongs to the real unit (D2): the record `astatdsp:unit-state`, set from the moment the owner reaches
- *    update mode (unless the demo unit is connected then: it keeps its own quiet), and ended only by the owner's word with the
- *    real unit connected in the driving tab. While it is set nothing reaches a real unit but the firmware send at step 6 (and
- *    the ping Ask the unit leads with, once it has ended the record). */
+ *    update mode (unless the demo unit is connected then: it keeps its own quiet), or connects a real unit at steps 5 to 7, and
+ *    ended only by the owner's word with the real unit connected in the driving tab (or, where no trace of a real unit is in
+ *    this browser, by their answer that they only read the steps). The steps can always be read; only what would send waits.
+ *    While it is set nothing reaches a real unit but the firmware send at step 6 (and the ping Ask the unit leads with, once it
+ *    has ended the record). */
 import { useEffect, useReducer } from "preact/hooks";
 import { guardJobs } from "jtx-panel-kit/core/guards";
 import { Keys, keyRules } from "jtx-panel-kit/core/keys";
@@ -39,7 +41,7 @@ import { Sounds } from "./sounds.js";
 import { DemoUnit, VERSION, keyName, type Firmware } from "./unit.js";
 
 export const REPO = "jonnosan/astatdsp";
-export const SOURCES = { firmware: `https://github.com/${REPO}/tree/main/firmware`, page: `https://github.com/${REPO}`, notes: "https://github.com/jonnosan/jtx-undocumented-midi-details" };
+export const SOURCES = { firmware: `https://github.com/${REPO}/tree/main/firmware`, page: `https://github.com/${REPO}`, notes: "https://github.com/jonnosan/jtx-undocumented-midi-details/tree/main/a-station" };
 export const TABS = ["Start", "Play", "Sounds", "Voices (DSP)", "Firmware", "MIDI log", "Help"] as const;
 export type Tab = (typeof TABS)[number];
 /** A tab's name in the address ("#voices-dsp"), so that Back goes to the tab before. */
@@ -49,15 +51,16 @@ export const tabOfSlug = (slug: string): Tab | null => TABS.find((t) => tabSlug(
 const QUIET_STEPS = new Set<string>(["mode", "send", "restart"]);
 /** The steps open while the real unit's record is set (steps 5 to 8, and Nothing happens? to read): the record keeps one. */
 const REC_STEPS = new Set<string>(["mode", "send", "restart", "check", "trouble"]);
+/** the steps where the page may offer to forget an update-mode record: those that only read */
+const FORGET_STEPS = new Set<string>(["for-me", "risks", "backup", "file", "back"]);
 /** Why steps 1 to 4 and Going back are refused while your unit may be in update mode before a send, and the two ways out. */
-export const LEAVE_QUIET_WHY = "Your unit may be in update mode (steps 5 and 6), where it must hear nothing but the file, so the page sends it nothing: steps 1 to 4 and Going back wait. Two ways out, with your unit connected in this tab: say so at step 5 (\"It isn't in update mode: use it normally\"), or press Ask the unit at step 8. The file can be made at step 6.";
+export const LEAVE_QUIET_WHY = "Your unit may be in update mode (steps 5 and 6), where it must hear nothing but the file, so the page sends it nothing. Steps 1 to 4 and Going back can be read, but send nothing. Two ways out, with your unit connected in this tab: say so at step 5 (\"It isn't in update mode: use it normally\"), or press Ask the unit at step 8. The file can be made at step 6.";
 /** The same after a firmware send to your unit: it may still be in update mode or writing its flash. */
-export const LEAVE_AFTER_WHY = "Your unit may still be in update mode or writing its flash after the firmware send, so the page sends it nothing: steps 1 to 4 and Going back wait. The way out, with your unit connected in this tab: It is back on at step 7, then Ask the unit at step 8.";
+export const LEAVE_AFTER_WHY = "Your unit may still be in update mode or writing its flash after the firmware send, so the page sends it nothing. Steps 1 to 4 and Going back can be read, but send nothing. The way out, with your unit connected in this tab: It is back on at step 7, then Ask the unit at step 8.";
 /** After a send to your unit that was stopped or broke off: nothing was written, and it is still in update mode. */
-export const LEAVE_CUT_WHY = "The send didn't go through, so nothing was written: your unit still has its old OS. It is in update mode, where it must hear nothing but the file, so the page sends it nothing: steps 1 to 4 and Going back wait. Two ways on: switch it off and hold SELECT (mode) to start again from step 5; or switch it off and on with no key held, press It is back on at step 6, then Ask the unit at step 8.";
-/** Why nothing goes to your unit while its record is set (D2). */
+export const LEAVE_CUT_WHY = "The send didn't go through, so nothing was written: your unit still has its old OS. It is in update mode, where it must hear nothing but the file, so the page sends it nothing. Steps 1 to 4 and Going back can be read, but send nothing. Two ways on: switch it off and hold SELECT (mode) to start again from step 5; or switch it off and on with no key held, press It is back on at step 6, then Ask the unit at step 8.";
 /** The demo unit's own quiet before a send: its steps 1 to 4 wait too. */
-export const LEAVE_DEMO_WHY = "The demo unit may be in update mode (steps 5 and 6), where it must hear nothing but the file, so the page stays quiet: steps 1 to 4 and Going back wait. If it isn't in update mode, say so at step 5 (\"It isn't in update mode: use it normally\"). The file can be made at step 6.";
+export const LEAVE_DEMO_WHY = "The demo unit may be in update mode (steps 5 and 6), where it must hear nothing but the file, so the page stays quiet. Steps 1 to 4 and Going back can be read, but send nothing. If it isn't in update mode, say so at step 5 (\"It isn't in update mode: use it normally\"). The file can be made at step 6.";
 export const REAL_QUIET = "Your unit may be in update mode (Firmware, steps 5 to 8), where it must hear nothing but the file: the page sends it nothing until you say at step 5 that it isn't in update mode, or press Ask the unit at step 8.";
 export const REAL_AFTER = "Your unit may still be in update mode or writing its flash after the firmware send (Firmware, steps 7 and 8): the page sends it nothing until you press Ask the unit at step 8.";
 const HOLD_MS = 400;
@@ -212,6 +215,12 @@ export class Model {
   private quietJob = false;
   private quietWhy = "";
   private asked = 0;
+  /** the `since` of the record this tab's steps last followed (syncQuiet) */
+  private recFollowed: number | null = null;
+  /** the `since` of the record this tab made (the owner reached update mode here): not offered to forget in this tab */
+  private wroteRec: number | null = null;
+  /** the firmware step was put where the real unit's record says (adopt), not chosen by the owner since */
+  private stepFromRecord = false;
   /** the demo unit's own update-mode quiet, in this tab's memory only (a fresh demo unit is not in update mode) */
   private demoQuiet = false;
   /** a Connect under way (from taking the lock to opening the ports): another tab may not take the unit over meanwhile */
@@ -300,7 +309,9 @@ export class Model {
     if (!r) return false;
     const step = (REC_STEPS.has(r.step) ? r.step : "mode") as FwStep;
     const afterSend = r.phase === "after-send" ? (step === "check" ? "back" : "send") : REC_STEPS.has(this.fw.step) ? this.fw.afterSend : "";
+    if (this.fw.step !== step) this.stepFromRecord = true;
     this.fw = { ...this.fw, step, afterSend };
+    this.recFollowed = r.since; // followed: from here on the owner reads what they like
     return true;
   }
   /** The record of the real unit follows the firmware steps (not with the demo unit connected: its quiet is its own). Set from
@@ -311,7 +322,9 @@ export class Model {
     const phase = r?.phase === "after-send" || (this.fw.afterSend && this.lastSend !== "part") ? "after-send" : "update-mode";
     const step = REC_STEPS.has(this.fw.step) ? this.fw.step : (r?.step ?? "mode");
     if (r && r.phase === phase && r.step === step) return;
-    this.unitState.set({ phase, step, since: r?.since ?? Date.now() });
+    const since = r?.since ?? Date.now();
+    this.unitState.set({ phase, step, since });
+    if (!r) this.wroteRec = since;
   }
   /** Why this tab won't let another tab take the unit over now (D1), or "". */
   get keepWhy(): string {
@@ -457,7 +470,14 @@ export class Model {
   startDemo(firmware: Firmware = "3.0.05", o: { force?: boolean; then?: () => void } = {}) {
     if (!o.force && this.askFirst(STARTING_DEMO, () => this.startDemo(firmware, { ...o, force: true }))) return false;
     // a real unit's record is never dropped here (D2): the demo unit's own steps and quiet end with it (stop)
+    const wasStep = this.fw.step, wasDemo = this.mode === "demo", fromRecord = this.stepFromRecord;
     this.stop();
+    // your unit's record before a send doesn't put the demo unit in update mode: it starts on the step the owner was reading,
+    // or at the start where the steps only show where your unit may be (a reload, another tab)
+    if (!wasDemo && this.unitState.get()?.phase === "update-mode" && !this.fw.afterSend) {
+      this.fw = { ...this.fw, step: fromRecord ? "for-me" : wasStep, error: "" };
+      this.stepFromRecord = false;
+    }
     const u = new DemoUnit(firmware);
     try {
       u.sound = Synth.make();
@@ -509,6 +529,9 @@ export class Model {
     const ports = new MidiPorts(access);
     this.ports = ports;
     this.mode = "unit";
+    this.unitState.markRealSeen();
+    // connected at steps 5 to 7: the unit may be in update mode already, so its record comes before the first message
+    if (this.tab === "Firmware" && QUIET_STEPS.has(this.fw.step)) this.noteUnit();
     this.link(ports.port);
     const s = this.session;
     this.offs.push(
@@ -873,8 +896,9 @@ export class Model {
     const why = this.fwStepWhy(step);
     if (why) return (this.say(why), false);
     this.fw = { ...this.fw, step, error: "" };
+    this.stepFromRecord = false;
     const q = this.quietFor(step);
-    if (this.mode === "demo") this.demoQuiet = q;
+    if (this.mode === "demo") this.demoQuiet ||= q; // read elsewhere, the quiet stays: it ends by the owner's word or Ask the unit
     else if (q) this.noteUnit();
     this.tell();
     return true;
@@ -885,23 +909,17 @@ export class Model {
     const held = !!this.fw.afterSend || (this.mode === "demo" ? this.demoQuiet : !!this.unitState.get());
     return QUIET_STEPS.has(step) || ((step === "check" || step === "trouble") && held);
   }
-  /** Why going to `step` now is refused, or "". While the firmware is sent: only the Send step (its progress and Stop stay in
-   *  sight). While the real unit's record is set (D2), whatever is connected: steps 5 to 8 and Nothing happens? only. After a
-   *  send, until the owner says the unit is back on: steps 5 to 7 and Nothing happens?, and step 8 only by It is back on; from
-   *  then until Ask the unit, step 8 too. Update mode is not begun while a job runs, here or on your unit in another tab. */
+  /** Why going to `step` now is refused, or "". Every step can be read whatever the record or the quiet says: only what
+   *  would send waits (the gate, the quiet, cantSend). While the firmware is sent: only the Send step (its progress and Stop
+   *  stay in sight). After a send, step 8 only by It is back on. Update mode is not begun while a job runs, here or on your
+   *  unit in another tab. */
   fwStepWhy(step: FwStep): string {
     if (this.fw.busy === "sending") return step === "send" ? "" : "Not while the firmware is sent: Stop it first, or wait until it has ended.";
     if (this.fw.busy === "asking" && step !== this.fw.step) return "Not now: the page is asking the unit. It takes a few seconds.";
     if (this.fw.busy && this.isQuiet && !QUIET_STEPS.has(step)) return `Not now: ${this.fw.busy}`;
     const rec = this.unitState.get();
-    if (rec && !REC_STEPS.has(step) && this.realCut) return LEAVE_CUT_WHY;
-    if (rec && !REC_STEPS.has(step)) return rec.phase === "after-send" ? LEAVE_AFTER_WHY : LEAVE_QUIET_WHY;
     const after = this.fw.afterSend;
-    if (after && !(QUIET_STEPS.has(step) || step === "trouble" || (step === "check" && after === "back"))) {
-      return step === "check" ? "Press \"It is back on\" in step 7 once the unit has restarted." : "The unit may still be in update mode or writing its flash, so the page stays quiet until you press \"Ask the unit\" in step 8. Steps 5 to 7 and Nothing happens? are open meanwhile.";
-    }
-    // before a send: the demo unit may be at SE nd, where nothing but the file goes out (the real one ignored a ping there once; that isn't leaned on). Out only by the owner's word
-    if (!after && !this.quietFor(step) && this.isQuiet) return LEAVE_DEMO_WHY;
+    if (after === "send" && step === "check") return "Press \"It is back on\" in step 7 once the unit has restarted.";
     if (this.quietFor(step) && !this.isQuiet && !rec) {
       // D2: with the storage refusing, a record set here would never reach the tab that has your unit
       if (this.mode !== "demo" && !this.driver.held && !this.unitState.writable()) return "Not before your unit is connected in this tab: this browser won't keep the page's notes, so another tab with your unit would not know it is in update mode. Press Connect here first (or begin update mode in the tab that has your unit).";
@@ -924,6 +942,30 @@ export class Model {
     this.fw = { ...this.fw, step: "check", error: "", afterSend: this.fw.afterSend ? "back" : "" };
     if (this.mode === "demo") this.demoQuiet = this.quietFor("check");
     else this.noteUnit();
+    this.tell();
+    return true;
+  }
+  /** Whether the page may offer to forget your unit's record, as a question the owner answers (whether they only read the
+   *  steps): the record is an update-mode one (an after-send record is written only for a real unit's send, so it is never
+   *  offered), no trace of a real unit is in this browser (`realSeen`, driver.ts), none is connected now (here or in another
+   *  tab), this tab didn't make it just now (the owner following the steps live isn't asked), and the steps are on one that
+   *  only reads (1 to 4 or Going back: never at 5 to 8, where the owner may be in the middle of an update). Opening step 5, 6
+   *  or 7 with no unit connected leaves such a record. */
+  get canForgetRecord(): boolean {
+    const rec = this.unitState.get();
+    return !!rec && rec.phase === "update-mode" && FORGET_STEPS.has(this.fw.step) && rec.since !== this.wroteRec && this.mode !== "unit" && !this.driver.blocked && !this.fw.busy && !this.unitState.realSeen();
+  }
+  /** The owner answers that they only read the steps (their unit was never put in update mode by them): the record goes, and the steps go back to the start. */
+  forgetRecord(): boolean {
+    if (!this.canForgetRecord) return false;
+    this.unitState.clear();
+    this.recFollowed = null;
+    this.stepFromRecord = false;
+    if (this.mode === "none") {
+      this.fw = { ...this.fw, step: "for-me", afterSend: "", error: "" };
+      this.lastSend = "none";
+      this.cutAt = null;
+    }
     this.tell();
     return true;
   }
@@ -967,8 +1009,12 @@ export class Model {
     this.syncing = true;
     try {
       const rec = this.unitState.get();
-      // the record set by another tab of the page (it reached update mode): this tab's steps go where it says
-      if (rec && !REC_STEPS.has(this.fw.step) && !this.fw.busy) this.fw = { ...this.fw, step: (REC_STEPS.has(rec.step) ? rec.step : "mode") as FwStep };
+      // a record new to this tab (another tab reached update mode): this tab's steps go where it says, once; reading other steps after is the owner's choice
+      if (rec && rec.since !== this.recFollowed && !REC_STEPS.has(this.fw.step) && !this.fw.busy) {
+        this.fw = { ...this.fw, step: (REC_STEPS.has(rec.step) ? rec.step : "mode") as FwStep };
+        this.stepFromRecord = true;
+      }
+      this.recFollowed = rec ? rec.since : null;
       const on = this.mode === "unit" ? !!rec : this.mode === "demo" ? this.demoQuiet : false;
       const job = this.mode === "unit" ? rec?.phase === "after-send" || !!this.fw.afterSend : !!this.fw.afterSend;
       this.quiet(on, job);
@@ -1395,7 +1441,7 @@ export function versionWords(v: [number, number] | null) {
 }
 export function noMidi(s: MidiSupport): string {
   if (s.ok) return "";
-  return s.reason === "safari" ? "Safari has no Web MIDI. Use Chrome or Edge, or try the demo unit." : s.reason === "insecure" ? "Web MIDI needs the page over https." : "This browser has no Web MIDI. Use Chrome or Edge, or try the demo unit.";
+  return s.reason === "safari" ? "Safari has no Web MIDI. Use Chrome (Edge is Chromium based but untested), or try the demo unit." : s.reason === "insecure" ? "Web MIDI needs the page over https." : "This browser has no Web MIDI. Use Chrome (Edge is Chromium based but untested), or try the demo unit.";
 }
 function randomNonce() {
   const b = new Uint16Array(1);

@@ -14,6 +14,11 @@ a length and a SHA-256, not the bytes. The page does the same build in the brows
 | `astation_dsp.py` | the DSP side's constants and the blob format, shared with the tests |
 | `gen_recipe.py` | writes the page's recipe (our bytes only) from a build |
 
-    python3 build.py astat2102.syx OUT --version 3.0.05     # needs binutils for h8300-elf (as, ld, objcopy, objdump, nm)
+    python3 build.py astat2102.syx OUT --version 3.0.05
+
+It needs binutils for h8300-elf: `h8300-elf-as`, `-ld`, `-objcopy`, `-objdump` and `-nm`. The build looks for them first in
+`H8300_PREFIX` (one or more folders, separated as in `PATH`; a folder or its `bin/`), then on `PATH`. For example:
+
+    H8300_PREFIX=~/h8300/bin python3 build.py astat2102.syx OUT --version 3.0.05
 
 The result's SHA-256 must be `cfc4e85a74f1a8f6e24ebcd01f6222fd17f3ffbb9b1e77ea7d202d3537b0a894` (the file the page makes and that runs on our unit).

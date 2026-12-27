@@ -1,7 +1,8 @@
 """Decode and validate a Novation A-Station or K-Station OS update file (e.g. astat2102.syx). Reads files only.
 
 The framing is read from the OS's own receiver and sender (OS 2.1.02: receive 0x14C6/0x1540/0x1508, send
-0x10DC/0x11BA/0x1176; gear/a-station.md, "Update file"). Every message, after F0, is
+0x10DC/0x11BA/0x1176; the update format is written up at
+https://github.com/jonnosan/jtx-undocumented-midi-details/tree/main/a-station). Every message, after F0, is
 
     00 20 29 01 40 7F  <type>  00  <ver hi> <ver lo>  <14-bit, 0>  ...  F7
 

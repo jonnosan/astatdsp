@@ -16,8 +16,8 @@ export function SoundsView({ m }: { m: Model }) {
     <>
       <div class="card" id="sounds">
         <h2>Sounds</h2>
-        <p>The sound the unit plays now, its 400 stored programs, and your own files of them. These are the A-Station's own messages, so this tab is meant to work the same on
-          Novation's OS 2.1.02 and on ours <Untested id="stockSounds" />. Files are the unit's own SysEx: other librarians read them too.</p>
+        <p>The sound the unit plays now, its 400 stored programs, and your own files of them. These are the A-Station's own messages, so this tab works the same on
+          Novation's OS 2.1.02 and on ours (both tried on our unit) <Untested id="stockSounds" />. Files are the unit's own SysEx: other librarians read them too.</p>
         <table><tbody>
           <tr><td>Memory protect</td><td id="protect">{s.protect === null ? "not read yet" : s.protect ? <b>on: the unit stores nothing until it is turned off (UTILITY, then +)</b> : "off: the unit can store sounds"}{" "}
             <button class="btn small" id="read-globals" disabled={!!why || busy} onClick={() => void s.readGlobals()}>Read the settings</button></td></tr>
@@ -191,7 +191,7 @@ function FromFile({ m }: { m: Model }) {
           )}
           <p class="row">
             <button class="btn main" id="audition" disabled={off} onClick={() => void s.audition(at)}>Try it</button>
-            <span class="dim small">Makes it the unit's current sound: heard at once, not stored. Choosing a program or switching off undoes it.</span>
+            <span class="dim small">Makes it the unit's current sound: heard at once, not stored. It replaces the sound the unit has now, so edits on the panel that weren't saved are lost. Choosing a program or switching off undoes it.</span>
           </p>
           <p class="row">
             <label>Store it as program <input id="store-slot" type="number" min={300} max={499} value={slot || dflt} style="width:5.5em" onInput={(e) => setSlot(e.currentTarget.value)} /></label>

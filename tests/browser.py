@@ -125,7 +125,10 @@ def firmware_walk(v):
     v.shot("fw-file")
     v.click("#fw-next")
     check("update mode step, page quiet", v.wait_text("#quiet", "sends nothing"))
-    check("update mode before a send: steps 1 to 4 and Going back refused, and why", all(v.p.locator(f"#fw-{s}").first.is_disabled() for s in ["for-me", "risks", "backup", "file", "back"]) and v.wait_text("#fw-steps-why", "steps 1 to 4 and Going back wait", 1))
+    check("update mode before a send: steps 1 to 4 and Going back can be read, and the page says it sends nothing", not any(v.p.locator(f"#fw-{s}").first.is_disabled() for s in ["for-me", "risks", "backup", "file", "back"]) and v.wait_text("#fw-steps-why", "Going back can be read, but send nothing", 1))
+    v.click("#fw-back")
+    check("update mode before a send: Going back's text is read, the page still quiet", v.wait_text("#fwstep-back", "Going back to Novation's OS 2.1.02", 2) and v.wait_text("#quiet", "sends nothing", 1))
+    v.click("#fw-mode")
     check("update mode before a send: the way out is the owner's word, at step 5", v.p.locator("#fw-not-update-mode").count() == 1)
     sent = v.p.evaluate("window.__sent = 0")
     # first try: forget AUDITION, then a lost block
@@ -145,7 +148,7 @@ def firmware_walk(v):
     check("a lost block ends in PA ER", v.wait_text("#demo-display", "PA", 15) or v.wait_text("#demo-display", "ER", 2))
     check("the page went on to restart", v.wait_text("#step-restart", "tn oF", 5))
     v.shot("fw-pa-er")
-    check("after a send: steps 1 to 4 and step 8 refused, Next waits for It is back on", v.p.locator("#fw-for-me").first.is_disabled() and v.p.locator("#fw-file").first.is_disabled() and v.p.locator("#fw-check").first.is_disabled() and v.p.locator("#fw-next").first.is_disabled() and v.wait_text("#fw-next-why", "It is back on", 1))
+    check("after a send: steps 1 to 4 readable, step 8 refused, Next waits for It is back on", not v.p.locator("#fw-for-me").first.is_disabled() and not v.p.locator("#fw-file").first.is_disabled() and v.p.locator("#fw-check").first.is_disabled() and v.p.locator("#fw-next").first.is_disabled() and v.wait_text("#fw-next-why", "It is back on", 1))
     v.click("#fw-trouble")
     check("after a send: Nothing happens? is read with the page still quiet", v.wait_text("#fwstep-trouble", "Nothing happens?", 2) and v.wait_text("#quiet", "sends nothing", 1))
     # again, from update mode
@@ -168,7 +171,7 @@ def firmware_walk(v):
     v.click("#demo-on")
     check("the demo shows 30 at switch-on", v.wait_text("#demo-display", "30", 1))
     v.click("#fw-back-on")
-    check("step 8: still quiet until Ask the unit", v.wait_text("#quiet", "sends nothing", 2) and v.p.locator("#fw-for-me").first.is_disabled())
+    check("step 8: still quiet until Ask the unit, step 1 readable", v.wait_text("#quiet", "sends nothing", 2) and not v.p.locator("#fw-for-me").first.is_disabled())
     v.click("#ask-unit")
     check("check: installed, 3.0.05", v.wait_text("#fw-result", "Installed", 6))
     check("after Ask the unit: closing the tab no longer asks", not v.p.evaluate("() => { const e = new Event('beforeunload', { cancelable: true }); dispatchEvent(e); return e.defaultPrevented }"))
@@ -375,9 +378,9 @@ def extra_walk(v):
 
 def quiet_walk(v):
     """The update-mode quiet (R14 review 5): the demo unit's own, out by "It isn't in update mode"; then your unit's record (D2),
-    set at step 5 with nothing connected, kept through a reload and the demo unit, the steps outside 5 to 8 refused with the two
-    ways out; and one tab drives (D1): with another tab holding the driver lock, Your unit opens no port, says so, and "Use this
-    tab instead" shows the other tab's refusal."""
+    set at step 5 with nothing connected, kept through a reload and the demo unit, every step readable, the two ways out said;
+    with no trace of a real unit here the page asks whether the steps were only read; and one tab drives (D1): with another tab
+    holding the driver lock, Your unit opens no port, says so, and "Use this tab instead" shows the other tab's refusal."""
     v.tab("Firmware")
     v.click("#fw-backup")
     v.p.locator("#step-backup a:has-text('demo unit')").first.click()
@@ -396,25 +399,52 @@ def quiet_walk(v):
     v.click("#fw-mode")
     v.click("#fw-not-update-mode")
     check("quiet: It isn't in update mode ends it, steps from the start", v.wait_text("#step-for-me", "Is this for me", 2) and v.p.locator("#quiet").count() == 0)
-    # your unit's record: step 5 with nothing connected
+    # your unit's record: step 5 with nothing connected (as in 0.2.0)
     v.click("#disconnect")
     time.sleep(0.3)
     v.click("#fw-mode")
-    check("record: step 5 with nothing connected keeps the steps, with the two ways out", v.wait_text("#fw-steps-why", "Two ways out", 2) and v.p.locator("#fw-for-me").first.is_disabled() and v.p.locator("#fw-not-update-mode-how").count() == 1)
+    check("record: step 5 with nothing connected sets it, with the two ways out, every step readable", v.wait_text("#fw-steps-why", "Two ways out", 2) and v.p.evaluate("localStorage.getItem('astatdsp:unit-state')") is not None and not any(v.p.locator(f"#fw-{s}").first.is_disabled() for s in ["for-me", "risks", "backup", "file", "back"]) and v.p.locator("#fw-not-update-mode-how").count() == 1)
+    check("record: not asked to forget in the tab that has just set it", v.p.locator("#fw-forget").count() == 0)
     v.p.reload()
-    check("record: a reload comes back at step 5", v.wait_text("#step-mode", "Update mode", 3) and v.p.locator("#fw-file").first.is_disabled())
+    check("record: a reload comes back at step 5, with the two ways out", v.wait_text("#step-mode", "Update mode", 3) and v.wait_text("#fw-steps-why", "Two ways out", 2) and not v.p.locator("#fw-file").first.is_disabled())
+    check("record: back at step 5, the page doesn't ask whether the steps were only read", v.p.locator("#fw-forget").count() == 0)
+    v.click("#fw-back")
+    check("record: at Going back, with no trace of a real unit here, the page asks whether the steps were only read", v.wait_text("#fw-forget", "Did you only read the steps?", 2))
+    check("record: Going back's text is readable", v.wait_text("#fwstep-back", "Going back to Novation's OS 2.1.02", 2) and v.wait_text("#fwstep-back", "Recovery", 1))
+    v.click("#fw-for-me")
+    check("record: step 1 is readable", v.wait_text("#step-for-me", "Is this for me", 2))
+    v.click("#fw-mode")
     v.click("#tab-help")
     v.p.reload()
     time.sleep(2.6)  # longer than the page takes to look at the record again
     check("record: loaded again at #help it is at Firmware, and stays there", v.p.get_attribute("#tab-firmware", "aria-selected") == "true" and v.p.evaluate("location.hash") == "#firmware")
     v.click("#hdr-demo")
+    check("record: the demo unit started from where the record put the steps is not held: step 1, not quiet", v.wait_text("#step-for-me", "Is this for me", 3) and v.wait_text("#status", "3.0.05", 5) and v.p.locator("#quiet").count() == 0 and v.p.evaluate("localStorage.getItem('astatdsp:unit-state')") is not None)
+    v.click("#disconnect")
+    time.sleep(0.3)
+    v.click("#fw-mode")
+    v.click("#hdr-demo")
     check("record: the demo unit started at step 5 has its own quiet", v.wait_text("#quiet", "sends nothing", 3))
     check("record: its way out is the demo's only", v.wait_text("#step-mode", "the demo unit's only", 2))
     v.click("#fw-not-update-mode")
-    check("record: the demo answers, your unit's steps stay", v.wait_text("#status", "3.0.05", 5) and v.p.locator("#fw-for-me").first.is_disabled())
+    check("record: the demo answers, your unit's record stays, the steps readable", v.wait_text("#status", "3.0.05", 5) and v.p.evaluate("localStorage.getItem('astatdsp:unit-state')") is not None and not v.p.locator("#fw-for-me").first.is_disabled())
     v.shot("fw-record")
     v.click("#disconnect")
     time.sleep(0.3)
+    # the question is never asked where a real unit may have been
+    v.p.evaluate("""() => localStorage.setItem('astatdsp:real-unit-seen', '1')""")
+    v.p.reload()
+    check("forget: a real unit seen here blocks the question", v.wait_text("#step-mode", "Update mode", 3) and v.p.locator("#fw-forget").count() == 0)
+    v.p.evaluate("""() => { localStorage.removeItem('astatdsp:real-unit-seen'); localStorage.setItem('midi-ports:' + location.pathname, JSON.stringify({ input: 'A-Station', output: 'A-Station' })) }""")
+    v.p.reload()
+    check("forget: an older page's remembered ports block the question", v.wait_text("#step-mode", "Update mode", 3) and v.p.locator("#fw-forget").count() == 0)
+    v.p.evaluate("""() => { localStorage.removeItem('astatdsp:real-unit-seen'); localStorage.removeItem('astatdsp:fw-send'); for (const k of Object.keys(localStorage)) if (k.startsWith('midi-ports:')) localStorage.removeItem(k) }""")
+    v.p.reload()
+    check("forget: not asked at step 5", v.wait_text("#step-mode", "Update mode", 3) and v.p.locator("#fw-forget").count() == 0)
+    v.click("#fw-file")
+    check("forget: asked as a question at step 4, with no trace of a real unit here", v.wait_text("#fw-forget", "Did you only read the steps?", 3) and v.wait_text("#fw-forget", "step 5, 6 or 7", 1))
+    v.click("#fw-forget-record")
+    check("forget: answered, the record goes, the steps from the start", v.wait_text("#step-for-me", "Is this for me", 2) and v.p.evaluate("localStorage.getItem('astatdsp:unit-state')") is None and v.p.locator("#fw-steps-why").count() == 0)
     # one tab drives: another tab holds the lock, and refuses to let go
     other = v.ctx.new_page()
     other.goto(SITE)

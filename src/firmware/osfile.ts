@@ -1,4 +1,4 @@
-// The A-Station's OS update file: decode and encode. A port of jtx-studio lab/astation/os_file.py (the framing read
+// The A-Station's OS update file: decode and encode. A port of our os_file.py, in this repo as firmware/os_file.py (the framing read
 // from the OS's own receiver and sender), with the same checks. Every message, after F0, is
 //   00 20 29 01 40 7F <type> 00 <ver hi> <ver lo> <14-bit 0> ... F7
 // 7F start: block count (14-bit), image length (32-bit); 7E data: block number, 32 groups of 8 x 14-bit, block sum;

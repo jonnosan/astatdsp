@@ -14,6 +14,7 @@ import { FirmwareView } from "./views/Firmware.js";
 import { HelpView } from "./views/Help.js";
 import { Keyboard, usePlayKeys } from "./views/Keyboard.js";
 import { Untested } from "./views/bits.js";
+import { labelOf } from "./tried.js";
 import { LogTab } from "./views/Other.js";
 import { SoundsView } from "./views/Sounds.js";
 import { VoicesView } from "./views/Voices.js";
@@ -109,8 +110,9 @@ function Silent({ m }: { m: Model }) {
   );
 }
 
-/** The panel's parts not yet tried on a unit through this page (W11), named where the panel is. */
+/** The panel's parts not yet tried on a unit through this page (W11), named where the panel is; nothing once all were. */
 function PanelTried() {
+  if ((["panel", "keys", "knobs", "fromUnit"] as const).every((id) => !labelOf(id))) return null;
   return (
     <p class="dim small facetried" id="panel-tried">On a real unit: the display and lights <Untested id="panel" />, its keys <Untested id="keys" />, its knobs <Untested id="knobs" />, a knob turned on the unit showing here <Untested id="fromUnit" />.</p>
   );

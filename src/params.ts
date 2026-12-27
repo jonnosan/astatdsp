@@ -1,6 +1,6 @@
 /** Every control on the A-Station's face: its knob slot (op 08), the CC it sends and takes (which can depend on a switch:
  *  osc select, lfo select, pwm source, mixer source), and its value in words. One table for the panel, the Play view, the
- *  demo unit and the log. Sources: gear/a-station.md "CCs" (the manual's list) and the knob slot table read from the 2.1.02
+ *  demo unit and the log. Sources: our device notes (not public), "CCs" (the manual's list), and the knob slot table read from the 2.1.02
  *  image (research notes, 26 Dec 2026).
  *
  *  Values in real units (G1) come from the manual's ranges laid on an even curve: the A-Station's own curves were not

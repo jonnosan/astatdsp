@@ -34,7 +34,7 @@ export function StartView({ m }: { m: Model }) {
           <button class="btn main" id="original" onClick={() => (m.fwGo("for-me"), m.go("Firmware"))}>Show me how</button>
         </div>
       </div>
-      <p class="dim">Chrome or Edge on a computer. In Safari and on an iPhone or iPad only the demo unit works.</p>
+      <p class="dim">Chrome on a computer (Edge is Chromium based but untested). In Safari and on an iPhone or iPad only the demo unit works.</p>
     </>
   );
 }

@@ -5,7 +5,7 @@
  *    0D into the staging RAM (each reply its sum), op 09 checking the blob as `dl_load` does (src/dsp/blob.ts parseBlob: the
  *    address, the length, the magic, the nonce, the CRC, P:0 covering the vectors, the tables in range) and clearing its magic,
  *    op 0E opening and closing the gate, op 0C back to the stock program; their states and refusals are the ones
- *    lab/astation/monitor/ops5_test.py expects of the firmware in Ghidra's emulator. Ops it has no model for are refused as
+ *    our ops5_test.py (not public) expects of the firmware in Ghidra's emulator. Ops it has no model for are refused as
  *    the unit would refuse them; poke and call are refused (never sent by the page anyway).
  *    Started as a stock unit (OS 2.1.02) it ignores every type 08 message, as the stock parser does;
  *  - the stock dump requests: type 40 gets the current sound (142 bytes), 43 the globals (270 bytes), 41 one program (142),

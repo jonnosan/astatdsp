@@ -1,5 +1,6 @@
 ; A-Station SysEx monitor for OS 3.0.01 (built on Novation's 2.1.02 by build.py). H8/300H, advanced mode.
-; Linked at 0xF000 in the RAM copy of the OS. Design: gear/a-station.md, "SysEx monitor (OS 3.0.01)".
+; Linked at 0xF000 in the RAM copy of the OS. Design: our notes, "SysEx monitor (OS 3.0.01)"; the public part is
+; https://github.com/jonnosan/jtx-undocumented-midi-details/tree/main/a-station.
 ;
 ; Request:  F0 00 20 29 01 40 <ch> 08 <op> a0 a1 a2 a3 n0 n1 [payload] F7
 ;           address = a0 | a1<<7 | a2<<14 | a3<<21 (24 bits used), n = n0 | n1<<7
@@ -563,7 +564,7 @@ demo_ev:
 
         .ifdef DEMO3
 ; ======================================================================================================== 3.0.03
-; Design and the stock facts each hook relies on: DESIGN-3.0.03.md (N1-N13) and gear/a-station.md RP1-RP8, DS1-DS13.
+; Design and the stock facts each hook relies on: our notes, not public (N1-N13, RP1-RP8, DS1-DS13).
 ; Hooks (build.py writes them; each replaces one 4-byte instruction, or one handler pointer in a RAM table):
 ;   jsr  0x4C10 bsr 0x49DC  -> d_start   the player starts (AUDITION, op 04, FA, a call)
 ;   jsr  0x4C74 bsr 0x4D3C  -> d_first   the first delta (or, on FB, the saved position)
@@ -1312,7 +1313,7 @@ op_knob:                                ; 08: n = 2: slot (0-0x18), value (0-127
         .ifdef DSPLOAD
 ; ---- ops 09-0B (OS 3.0.04, UNTESTED: emulated only): the DSP loader and its host-port transfers live in
 ; dspload.s at 0xE000 (build.py links it there and passes DL_LOAD, DL_WRITE, DL_READ); these decode the request,
-; call it and reply. Design: gear/a-station-patch.md, "Loading a DSP program of ours", O1-O3.
+; call it and reply. Design: our patch notes (not public), "Loading a DSP program of ours", O1-O3.
 op_dsp_load:                            ; 09: address = the blob, n = its length, payload = the nonce (2 bytes)
         mov.b   @d_playing:32,r0l
         beq     1f

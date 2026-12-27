@@ -2,7 +2,7 @@
  *
  *  - The monitor of our OS 3.0.0x: `F0 00 20 29 01 40 7F 08 <op> a0 a1 a2 a3 n0 n1 [2n nibbles] F7`, address and n 7 bits a
  *    byte low first, the payload as nibbles high first; replies `08 <op|40> ...`, refusals `08 7F <op> <code>`. A port of
- *    `lab/astation/monitor/mon_client.py` (`request`, `parse`); `tests/vectors/monitor.json` holds bytes made by that file.
+ *    our `mon_client.py` (not public; `request`, `parse`); `tests/vectors/monitor.json` holds bytes made by that file.
  *  - Which ops a build has, from the version its ping answers (W12). An unknown version is said to be unknown, never guessed.
  *  - The stock dump requests: type 40 (the current sound, 142 bytes back) and 43 (the globals, 270 bytes back). They must
  *    carry the bank and program bytes, even for the globals.
@@ -165,7 +165,7 @@ export const ping = {
 
 // ---- keys (op 06) and knobs (op 08)
 
-/** Key codes of the panel (gear/a-station.md RP5): ASCII digits, + P, − N, MODE S, AUDITION D. */
+/** Key codes of the panel (our device notes, not public: RP5): ASCII digits, + P, − N, MODE S, AUDITION D. */
 export const KEY = { "0": 0x30, "1": 0x31, "2": 0x32, "3": 0x33, "4": 0x34, "5": 0x35, "6": 0x36, "7": 0x37, "8": 0x38, "9": 0x39, "+": 0x50, "-": 0x4e, mode: 0x53, audition: 0x44 } as const;
 export const KEY_CODES = new Set<number>(Object.values(KEY));
 /** One key event word: state << 8 | code, 1 = pressed, 0 = let go. A release matters: without it + and − repeat and an audition
@@ -325,7 +325,7 @@ export function versionName(v: Version): string | null {
   return buildOf(v)?.name ?? null;
 }
 /** The unit clears program byte 43 (filter overdrive) of a sound whose version bytes are 08 07 or lower, as it takes it
- *  (gear/a-station.md, "Program conversion"). What a stored or auditioned sound should read back as. */
+ *  (our device notes, not public: "Program conversion"). What a stored or auditioned sound should read back as. */
 export function afterTaking(data: Uint8Array, v: Version): Uint8Array {
   const d = data.slice();
   if ((v[0] << 8) + v[1] <= 0x0807) d[43] = 0;

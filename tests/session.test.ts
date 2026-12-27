@@ -201,6 +201,10 @@ describe("the firmware guide's update-mode wait (Q3)", () => {
     await until(() => m.linked);
     expect(m.cantSend).toBe("");
     expect(m.unitRecord).not.toBe(null);
+    // the record never hides the steps: each can be read, and the demo unit is not held by it
+    for (const s of ["for-me", "risks", "backup", "file", "back"] as const) expect([s, m.fwStepWhy(s)]).toEqual([s, ""]);
+    expect(m.fwGo("back")).toBe(true);
+    expect([m.isQuiet, m.cantSend]).toEqual([false, ""]);
   });
   it("stays quiet when the demo is started from the firmware steps, until the owner says it isn't in update mode: the demo's quiet only", async () => {
     const m = model();

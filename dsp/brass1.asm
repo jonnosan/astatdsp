@@ -2,7 +2,7 @@
 ; Jonno Downes and Claude, MIT licensed (LICENSE in this repo). It contains no Novation code or data; the exponential table it
 ; needs at Y:0x200 is computed by the page (src/dsp/blob.ts expTable), not taken from the stock OS.
 ; Assembled by tools/make_brass1.py with dspasm (a two-pass assembler around the dsp56300 emulator's line assembler) into
-; src/dsp/brass1.ts. Below, unchanged, the file as it is in jtx-studio (lab/astation/dspemu/poly.asm, 26 Dec 2026).
+; src/dsp/brass1.ts. Below, unchanged, the file as it is in our own working tree (poly.asm, not public, 26 Dec 2026).
 ;
 ; brass1: an 8-voice polyphonic synth voice for the A-Station's DSP56362, played by the stock H8 OS unchanged (its
 ; keys, knobs, MIDI and arp), through the stock host protocol. Ours; assembled by dspasm. Aimed at a bright brass
@@ -11,7 +11,7 @@
 ; sets every amount. Untested on
 ; the unit: emulated only (poly_test.py).
 ;
-; What it reads, per voice v (lab/astation/voice/voice-map.md; X block X:0x1A + 0x51v, Y block Y:0x47 + 0x1Ev):
+; What it reads, per voice v (our voice map, not public; X block X:0x1A + 0x51v, Y block Y:0x47 + 0x1Ev):
 ;   X:0x1A control word (bit 7 trigger: copied to the flags Y:0x51, bit 7 cleared), osc 1-3 pitch X:0x1F /
 ;   X:0x2A / X:0x35 (+ drift X:0x25 / 0x30 / 0x3B), osc 1-3 level X:0x3F / X:0x3E / X:0x3D, resonance X:0x43, cutoff X:0x44, mod env -> cutoff X:0x45, key
 ;   tracking X:0x4A, amp env X:0x52-0x56 (level, A, D, R, S), voice level X:0x57, mod env X:0x58-0x5C, note X:0x67.

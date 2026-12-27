@@ -1,4 +1,4 @@
-/** The display's two 7-segment digits: bit 0 to 6 = segments a to g, bit 7 = the dot (gear/a-station.md RP3). The page draws the
+/** The display's two 7-segment digits: bit 0 to 6 = segments a to g, bit 7 = the dot (our device notes, not public: RP3). The page draws the
  *  segment bits it reads, so it needs no font for the unit. This font is our own, for the demo unit and for the log's words; the
  *  unit's own shapes differ in a few letters (it draws N, U, O, R, C, T as lower-case shapes), so the log says "looks like". */
 const FONT: Record<string, number> = {
