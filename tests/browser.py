@@ -147,7 +147,7 @@ def firmware_walk(v):
     v.shot("fw-pa-er")
     check("after a send: steps 1 to 4 and step 8 refused, Next waits for It is back on", v.p.locator("#fw-for-me").first.is_disabled() and v.p.locator("#fw-file").first.is_disabled() and v.p.locator("#fw-check").first.is_disabled() and v.p.locator("#fw-next").first.is_disabled() and v.wait_text("#fw-next-why", "It is back on", 1))
     v.click("#fw-trouble")
-    check("after a send: Nothing happens? is read with the page still quiet", v.wait_text("#step-trouble", "Nothing happens?", 2) and v.wait_text("#quiet", "sends nothing", 1))
+    check("after a send: Nothing happens? is read with the page still quiet", v.wait_text("#fwstep-trouble", "Nothing happens?", 2) and v.wait_text("#quiet", "sends nothing", 1))
     # again, from update mode
     v.click("#fw-mode")
     v.click("#demo-on-mode")
@@ -185,7 +185,7 @@ def back_walk(v):
     v.p.set_input_files("#stock-file", files=[{"name": "astat2102.syx", "mimeType": "application/octet-stream", "buffer": b"\xf0\x00\xf7"}])
     check("going back: the demo refuses a real file as it is chosen", v.wait_text("#stock-refused", "takes only its own made-up file", 2))
     v.click("#demo-stock-file")
-    check("going back: the stock made-up file", v.wait_text("#step-back", "The demo file is ready", 2))
+    check("going back: the stock made-up file", v.wait_text("#fwstep-back", "The demo file is ready", 2))
     v.click("#back-mode")
     v.click("#demo-on-mode")
     v.click("#demo-audition")

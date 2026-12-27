@@ -34,9 +34,9 @@ export function FirmwareView({ m }: { m: Model }) {
   // Next shows the step from its top, and gives it the keyboard
   const goNext = (to: FwStep) => {
     m.fwGo(to);
-    setTimeout(() => document.getElementById(`step-${to}`)?.focus(), 0);
+    setTimeout(() => document.getElementById(`fwstep-${to}`)?.focus(), 0);
   };
-  const here = <div class="fwstep" id={`step-${step}`} tabIndex={-1}><Step m={m} step={step} />{m.fw.error && <p class="bad" role="alert" id="fw-error">{m.fw.error}</p>}</div>;
+  const here = <div class="fwstep" id={`fwstep-${step}`} tabIndex={-1}><Step m={m} step={step} />{m.fw.error && <p class="bad" role="alert" id="fw-error">{m.fw.error}</p>}</div>;
   const foot = step === "check" ? <p><button class="btn main" id="fw-next" disabled={!!m.fw.busy} onClick={() => m.go("Play")}>Next: {PLAY_IT}</button></p>
     : next && !APART.has(step) && <p class="row"><button class="btn main" id="fw-next" disabled={!!m.fw.busy || !!gate} onClick={() => goNext(next)}>Next: {FW_STEPS[i + 1]?.[1]}</button>{gate && <span class="dim" id="fw-next-why">{gate}</span>}</p>;
   return (
