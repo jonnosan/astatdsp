@@ -41,7 +41,7 @@ export function Page({ m }: { m: Model }) {
     addEventListener("storage", look);
     return () => (removeEventListener("pagehide", bye), removeEventListener("storage", look), clearInterval(tick), clearInterval(beat));
   }, [m]);
-  const View = VIEWS[m.tab];
+  const View = VIEWS[m.tab], opened = useRef(false);
   const s = m.session, phase = s?.status.phase;
   const state = !s ? "Not connected"
     : phase === "ready" ? versionWords(m.version)
@@ -58,7 +58,12 @@ export function Page({ m }: { m: Model }) {
         {m.mode === "none" && !m.demoOnly && <button id="hdr-connect" onClick={() => void m.connect()}>Your unit…</button>}
         {m.mode !== "none" && <button id="disconnect" disabled={!!m.jobHolds} onClick={() => void m.disconnect()}>Disconnect</button>}
       </>}
-      tabs={TAB_LIST} tab={tabSlug(m.tab)} go={(t) => m.go(tabOfSlug(t) ?? "Start")}
+      tabs={TAB_LIST} tab={tabSlug(m.tab)} go={(t, byHistory) => {
+        // opened or loaded again while your unit may be in update mode: where that unit is comes before the address (D2)
+        if (byHistory && !opened.current && m.unitRecord) return (opened.current = true), false;
+        opened.current = true;
+        m.go(tabOfSlug(t) ?? "Start");
+      }}
       notices={<div class="notes">
         {m.mode === "unit" && m.ports && <div class="bar"><PortPicker ports={m.ports} locked={m.portsLocked} /></div>}
         {m.mode === "unit" && phase === "silent" && !m.isQuiet && <Silent m={m} />}
@@ -194,8 +199,8 @@ function BrokeOff({ m }: { m: Model }) {
       )}
       <StoreBrokeOff m={m} />
       {m.fwBrokeOff && (
-        <p class="warn bar-note" id="fw-broke-off">A firmware send broke off before it finished (the tab was closed or reloaded, or another unit was started, during it). A send that stops part-way writes nothing: the unit still has its old OS. Switch it off, and start again from update mode.{" "}
-          <button class="btn small" id="fw-broke-off-mode" onClick={() => m.fwGo("mode") && m.go("Firmware")}>Firmware, step 5</button>{" "}
+        <p class="warn bar-note" id="fw-broke-off">A firmware send broke off before it finished (the tab was closed or reloaded, or another unit was started, during it). A send that stops part-way writes nothing: the unit still has its old OS. Switch it off, and on again with no key held; then press It is back on (step 7) and Ask the unit (step 8). After that, start again from update mode.{" "}
+          <button class="btn small" id="fw-broke-off-mode" onClick={() => m.fwGo("restart") && m.go("Firmware")}>Firmware, step 7</button>{" "}
           <button class="btn small" id="fw-broke-off-ok" onClick={() => m.forgetBrokeOff("fw")}>Understood</button></p>
       )}
     </>

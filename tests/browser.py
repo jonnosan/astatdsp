@@ -403,6 +403,10 @@ def quiet_walk(v):
     check("record: step 5 with nothing connected keeps the steps, with the two ways out", v.wait_text("#fw-steps-why", "Two ways out", 2) and v.p.locator("#fw-for-me").first.is_disabled() and v.p.locator("#fw-not-update-mode-how").count() == 1)
     v.p.reload()
     check("record: a reload comes back at step 5", v.wait_text("#step-mode", "Update mode", 3) and v.p.locator("#fw-file").first.is_disabled())
+    v.click("#tab-help")
+    v.p.reload()
+    time.sleep(2.6)  # longer than the page takes to look at the record again
+    check("record: loaded again at #help it is at Firmware, and stays there", v.p.get_attribute("#tab-firmware", "aria-selected") == "true" and v.p.evaluate("location.hash") == "#firmware")
     v.click("#hdr-demo")
     check("record: the demo unit started at step 5 has its own quiet", v.wait_text("#quiet", "sends nothing", 3))
     check("record: its way out is the demo's only", v.wait_text("#step-mode", "the demo unit's only", 2))

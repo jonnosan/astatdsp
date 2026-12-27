@@ -29,6 +29,8 @@ export function FirmwareView({ m }: { m: Model }) {
   const i = FW_STEPS.findIndex(([s]) => s === step);
   const next = FW_STEPS[i + 1]?.[0];
   const gate = nextWhy(m);
+  // a tick only where the page knows it: the rest is the owner's to know
+  const known = (s: FwStep) => (s === "file" ? !!m.fw.file : s === "send" || s === "restart" ? m.whole : false);
   // Next shows the step from its top, and gives it the keyboard
   const goNext = (to: FwStep) => {
     m.fwGo(to);
@@ -44,7 +46,7 @@ export function FirmwareView({ m }: { m: Model }) {
         load DSP programs of our own. Your browser makes it from Novation's own file. About 5 minutes; the send itself takes about 72 seconds.</p>
       {m.stepsWhy && <p class="dim" id="fw-steps-why">{m.stepsWhy}{m.unitRecord && m.mode !== "unit" ? " The page keeps this for your unit whatever is connected, also after a reload or in another tab of it; asking the demo unit doesn't end it." : ""}</p>}
       {m.isQuiet && <p class="note" id="quiet">While the unit may be in update mode the page sends nothing by itself, not even its regular check: only the file, when you press Send, and a single question when you press Check in step 8.</p>}
-      <Steps steps={FW_STEPS.filter(([s]) => !APART.has(s)).map(([id, t]) => ({ id, name: t.replace(/^\d+\. /, "") }))} at={step} busy={!!m.fw.busy} go={(s) => m.fwGo(s as FwStep)} open={(s) => m.fwStepWhy(s as FwStep)} headId={(s) => `fw-${s}`} foot={foot}>{here}</Steps>
+      <Steps steps={FW_STEPS.filter(([s]) => !APART.has(s)).map(([id, t]) => ({ id, name: t.replace(/^\d+\. /, ""), note: "", skipped: !known(id) }))} at={step} busy={!!m.fw.busy} go={(s) => m.fwGo(s as FwStep)} open={(s) => m.fwStepWhy(s as FwStep)} headId={(s) => `fw-${s}`} foot={foot}>{here}</Steps>
       <div class="row" aria-label="Other ways">{FW_STEPS.filter(([s]) => APART.has(s)).map(([s, t]) => <button key={s} id={`fw-${s}`} aria-pressed={s === step} disabled={m.fwStepRefused(s)} title={m.fwStepWhy(s) || undefined} onClick={() => m.fwGo(s)}>{t}</button>)}</div>
       {APART.has(step) && <div class="card">{here}</div>}
     </>
@@ -229,7 +231,7 @@ function Send({ m }: { m: Model }) {
             </div>
           )}
           <p class="dim">A send that stops part-way writes nothing: the unit keeps its old OS. Switch it off and start again from update mode.</p>
-          {(fw.result === "stopped" || fw.result === "failed") && <p id="send-ask">To see that it still has its old OS: switch it off, and on again with no key held, then <button class="btn small" id="send-back-on" disabled={!!fw.busy} onClick={() => m.backOn()}>It is back on</button> and ask it.</p>}
+          {m.cut && <p id="send-ask">To see that it still has its old OS: switch it off, and on again with no key held, then <button class="btn small" id="send-back-on" disabled={!!fw.busy} onClick={() => m.backOn()}>It is back on</button> and ask it.</p>}
         </>
       )}
     </>
@@ -257,7 +259,7 @@ function Check({ m }: { m: Model }) {
   return (
     <>
       <h3>Check it took <Untested id="check" risk /></h3>
-      <p>First the unit itself: switched on with key 3 held, its display shows <b>{back ? "21" : "30"}</b> and then <b>{back ? "02" : "05"}</b>. Without a key held it shows <b>{back ? "21" : "30"}</b> and then its program number.</p>
+      {m.cutBefore ? <p id="check-cut">Nothing was written, so the unit should still show its old OS when it starts: <b>21</b> for Novation's 2.1, <b>30</b> for one of ours.</p> : <p>First the unit itself: switched on with key 3 held, its display shows <b>{back ? "21" : "30"}</b> and then <b>{back ? "02" : "05"}</b>. Without a key held it shows <b>{back ? "21" : "30"}</b> and then its program number.</p>}
       <p>Then the page asks it (the unit's MIDI OUT must go back to your interface's IN):</p>
       <Ports m={m} />
       <p><button class="btn main" id="ask-unit" disabled={m.fw.busy === "asking" || !m.session || !!m.running} title={m.running ? `Not now: ${m.running}` : undefined} onClick={() => void m.check()}>Ask the unit</button>
