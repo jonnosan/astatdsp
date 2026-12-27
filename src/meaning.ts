@@ -4,7 +4,7 @@
  *  - Reading the panel (op 07 and its reply) is regular polling (L2): counted, listed only when asked.
  *  - A run of DSP staging blocks (0D) is a group: one counting line, by size, not contents (L5).
  *  - A dump's data and staging blocks are hidden after their header. */
-import type { Describe, Meaning } from "../kit/src/core/log.js";
+import type { Describe, Meaning } from "jtx-panel-kit/core/log";
 import { DUMP, HEAD, MON, OP, PANEL_BYTES, REFUSALS, buildOf, u7, unNibble, versionName } from "./device.js";
 import { KNOBS, SWITCHES } from "./params.js";
 import { charOf } from "./segments.js";

@@ -5,7 +5,7 @@
  *  a job runs; a Sounds action refused during a job leaving the job's own lines. Demo unit and a fake Web MIDI only. Real
  *  timers. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MidiPorts, type MidiAccessLike, type MidiInputLike, type MidiOutputLike } from "../kit/src/core/midi.js";
+import { MidiPorts, type MidiAccessLike, type MidiInputLike, type MidiOutputLike } from "jtx-panel-kit/core/midi";
 import { ping } from "../src/device.js";
 import { UNIT_KEY } from "../src/driver.js";
 import { LEAVE_QUIET_WHY, Model, REAL_QUIET } from "../src/model.js";

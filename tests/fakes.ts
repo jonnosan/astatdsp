@@ -2,7 +2,7 @@
  *  our firmware behind a fake Web MIDI, every message the page sends to it counted), and Web Locks with one holder per name.
  *  No real port is ever opened. */
 import { vi } from "vitest";
-import type { MidiAccessLike, MidiInputLike, MidiOutputLike } from "../kit/src/core/midi.js";
+import type { MidiAccessLike, MidiInputLike, MidiOutputLike } from "jtx-panel-kit/core/midi";
 import { Model } from "../src/model.js";
 import { DemoUnit } from "../src/unit.js";
 

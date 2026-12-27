@@ -456,9 +456,9 @@ describe("D2: the update-mode quiet belongs to the real unit", () => {
     expect(r.kinds(n0)).toEqual([]);
     // the send at step 6: only the file (here a file of the demo's shape, as the real one: the unit takes it)
     m.fwGo("send");
-    const { demoFile, messagesOf } = await import("../src/fwbridge.js");
+    const { demoFile, messagesOf, sha256 } = await import("../src/fwbridge.js");
     const syx = demoFile();
-    m.fw = { ...m.fw, file: { name: "x.syx", syx, sha: "", chosenSha: "", messages: messagesOf(syx).length, stock: false, demo: false, version: [0x18, 0x05] } };
+    m.fw = { ...m.fw, file: { name: "x.syx", syx, sha: await sha256(syx), chosenSha: "", messages: messagesOf(syx).length, stock: false, demo: false, version: [0x18, 0x05] } };
     const send = m.sendFile();
     await until(() => m.fw.done > 2);
     await sweep(m);

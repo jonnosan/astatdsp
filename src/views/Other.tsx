@@ -1,4 +1,4 @@
-import { LogView } from "../../kit/src/view/LogView.js";
+import { LogView } from "jtx-panel-kit/view/LogView";
 import type { Model } from "../model.js";
 import { pageVersion } from "../model.js";
 import { BugReport } from "./bits.js";

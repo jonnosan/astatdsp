@@ -2,7 +2,8 @@
  *  labelled UNTESTED ON A UNIT until it was done through this page on a real unit (tried.ts; Risks says the same from it). The
  *  demo unit plays every step, a lost block included, and takes only its own made-up file. */
 import { useState } from "preact/hooks";
-import { PortPicker } from "../../kit/src/view/PortPicker.js";
+import { Steps } from "jtx-panel-kit/app/Steps";
+import { PortPicker } from "jtx-panel-kit/view/PortPicker";
 import { RESULT_SHA256, STOCK_SHA256 } from "../fwbridge.js";
 import { FIRMWARE_GAP_MS, FW_STEPS, type FwStep, type Model, versionWords } from "../model.js";
 import { fwParts } from "../tried.js";
@@ -33,23 +34,24 @@ export function FirmwareView({ m }: { m: Model }) {
     m.fwGo(to);
     setTimeout(() => document.getElementById(`step-${to}`)?.focus(), 0);
   };
+  const here = <div class="fwstep" id={`step-${step}`} tabIndex={-1}><Step m={m} step={step} />{m.fw.error && <p class="bad" role="alert" id="fw-error">{m.fw.error}</p>}</div>;
+  const foot = step === "check" ? <p><button class="btn main" id="fw-next" disabled={!!m.fw.busy} onClick={() => m.go("Play")}>Next: {PLAY_IT}</button></p>
+    : next && !APART.has(step) && <p class="row"><button class="btn main" id="fw-next" disabled={!!m.fw.busy || !!gate} onClick={() => goNext(next)}>Next: {FW_STEPS[i + 1]?.[1]}</button>{gate && <span class="dim" id="fw-next-why">{gate}</span>}</p>;
   return (
     <>
       <h2>Put OS 3.0.05 on your A-Station <Untested id="install" risk /></h2>
       <p class="dim">Our firmware: Novation's OS 2.1.02 plus a SysEx monitor that lets this page read the display and lights, press keys, turn knobs, and
         load DSP programs of our own. Your browser makes it from Novation's own file. About 5 minutes; the send itself takes about 72 seconds.</p>
-      <nav class="steps" aria-label="Steps">
-        {FW_STEPS.map(([s, t]) => <button key={s} id={`fw-${s}`} class={s === step ? "on" : ""} aria-current={s === step ? "step" : undefined} disabled={m.fwStepRefused(s)} title={m.fwStepWhy(s) || undefined} onClick={() => m.fwGo(s)}>{t}</button>)}
-      </nav>
       {m.stepsWhy && <p class="dim" id="fw-steps-why">{m.stepsWhy}{m.unitRecord && m.mode !== "unit" ? " The page keeps this for your unit whatever is connected, also after a reload or in another tab of it; asking the demo unit doesn't end it." : ""}</p>}
       {m.isQuiet && <p class="note" id="quiet">While the unit may be in update mode the page sends nothing by itself, not even its regular check: only the file, when you press Send, and a single question when you press Check in step 8.</p>}
-      <div class="card fwstep" id={`step-${step}`} tabIndex={-1}><Step m={m} step={step} /></div>
-      {m.fw.error && <p class="bad" role="alert" id="fw-error">{m.fw.error}</p>}
-      {step === "check" ? <p><button class="btn main" id="fw-next" disabled={!!m.fw.busy} onClick={() => m.go("Play")}>Next: {PLAY_IT}</button></p>
-        : next && step !== "trouble" && step !== "back" && <p class="row"><button class="btn main" id="fw-next" disabled={!!m.fw.busy || !!gate} onClick={() => goNext(next)}>Next: {FW_STEPS[i + 1]?.[1]}</button>{gate && <span class="dim" id="fw-next-why">{gate}</span>}</p>}
+      <Steps steps={FW_STEPS.filter(([s]) => !APART.has(s)).map(([id, t]) => ({ id, name: t.replace(/^\d+\. /, "") }))} at={step} busy={!!m.fw.busy} go={(s) => m.fwGo(s as FwStep)} open={(s) => m.fwStepWhy(s as FwStep)} headId={(s) => `fw-${s}`} foot={foot}>{here}</Steps>
+      <div class="row" aria-label="Other ways">{FW_STEPS.filter(([s]) => APART.has(s)).map(([s, t]) => <button key={s} id={`fw-${s}`} aria-pressed={s === step} disabled={m.fwStepRefused(s)} title={m.fwStepWhy(s) || undefined} onClick={() => m.fwGo(s)}>{t}</button>)}</div>
+      {APART.has(step) && <div class="card">{here}</div>}
     </>
   );
 }
+/** not in the row of steps: another way, and what to do when nothing happens */
+const APART = new Set<FwStep>(["back", "trouble"]);
 
 function Ports({ m }: { m: Model }) {
   if (m.mode === "demo") return <p class="dim">The demo unit is connected. Its buttons (power, SELECT (mode), AUDITION) are in the demo box at the top.</p>;
@@ -227,6 +229,7 @@ function Send({ m }: { m: Model }) {
             </div>
           )}
           <p class="dim">A send that stops part-way writes nothing: the unit keeps its old OS. Switch it off and start again from update mode.</p>
+          {(fw.result === "stopped" || fw.result === "failed") && <p id="send-ask">To see that it still has its old OS: switch it off, and on again with no key held, then <button class="btn small" id="send-back-on" disabled={!!fw.busy} onClick={() => m.backOn()}>It is back on</button> and ask it.</p>}
         </>
       )}
     </>
@@ -271,6 +274,8 @@ function Check({ m }: { m: Model }) {
         <p class="bad" id="fw-result"><b>No answer at all.</b> Novation's OS answers its globals request even when the page's own questions go unanswered: check the cable from the unit's MIDI OUT to your interface's IN, and the input port above.</p>
       )) : r && (ok ? (
         <p class="ok" id="fw-result"><b>Installed.</b> The unit answers as {versionWords(m.version)}. <Go m={m} to="Play">Play it</Go>, with the volume down first.</p>
+      ) : r.startsWith("stock ") ? (
+        <p class="bad" id="fw-result"><b>Still Novation's OS{r === "stock 11 02" ? " 2.1.02" : ` (${r.slice(6)})`}.</b> The update isn't on it: a send that stops part-way writes nothing. To put OS 3.0.05 on, go back to step 5 and send the whole file.</p>
       ) : r === "no answer" ? (
         <div class="bad" id="fw-result"><p><b>Not answering.</b> Either the update didn't go in (the unit still runs Novation's OS, which ignores the page), or the page can't hear it.</p>
           <ul><li>The display at switch-on says which: <b>21</b> is still Novation's; <b>30</b> is ours, and the page can't hear it.</li>

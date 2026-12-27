@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Port } from "../kit/src/core/port.js";
-import { NoAnswer, Session } from "../kit/src/core/session.js";
+import type { Port } from "jtx-panel-kit/core/port";
+import { NoAnswer, Session } from "jtx-panel-kit/core/session";
 import { OP, cc, dumpData, ping, replyTo, request } from "../src/device.js";
 import { Echoes } from "../src/echo.js";
 import { describer } from "../src/meaning.js";

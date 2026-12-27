@@ -13,14 +13,14 @@
  *    real unit connected in the driving tab. While it is set nothing reaches a real unit but the firmware send at step 6 (and
  *    the ping Ask the unit leads with, once it has ended the record). */
 import { useEffect, useReducer } from "preact/hooks";
-import { guardJobs } from "../kit/src/core/guards.js";
-import { Keys, keyRules } from "../kit/src/core/keys.js";
-import { Log } from "../kit/src/core/log.js";
-import { MidiPorts, midiSupport, requestMidi, type MidiSupport } from "../kit/src/core/midi.js";
-import { Poller } from "../kit/src/core/poller.js";
-import { tap, type Port } from "../kit/src/core/port.js";
-import type { Report } from "../kit/src/core/report.js";
-import { NoAnswer, Refused, Session, type Exchange } from "../kit/src/core/session.js";
+import { guardJobs } from "jtx-panel-kit/core/guards";
+import { Keys, keyRules } from "jtx-panel-kit/core/keys";
+import { Log } from "jtx-panel-kit/core/log";
+import { MidiPorts, midiSupport, requestMidi, type MidiSupport } from "jtx-panel-kit/core/midi";
+import { Poller } from "jtx-panel-kit/core/poller";
+import { tap, type Port } from "jtx-panel-kit/core/port";
+import type { Report } from "jtx-panel-kit/core/report";
+import { NoAnswer, Refused, Session, type Exchange } from "jtx-panel-kit/core/session";
 import {
   DSP_TIMEOUT_MS, DUMP, GLOBAL, OP, STAGE_PIECE, STAGING, TIMEOUT_MS, allNotesOff, buildOf, cc, dumpData, dumpRequest, gateRequest, keyEvent, knobReading,
   loadRequest, noteOff, noteOn, nrpn, pieceSum, ping, replyTo, stagePiece, stockRequest,
@@ -312,15 +312,8 @@ export class Model {
     if (this.owedOff.size && !this.flushing && this.offsGo) this.flushOffs();
     for (const e of [...this.ears]) e();
   }
-  /** Another tab; `push`: a new entry in the browser's history, so that Back comes back here (not from Back itself). */
-  go(tab: Tab, push = true) {
-    if (push && tab !== this.tab && typeof history !== "undefined" && typeof location !== "undefined") {
-      try {
-        history.pushState(null, "", `#${tabSlug(tab)}`);
-      } catch {
-        /* not kept in the history: Back leaves the page, as before */
-      }
-    }
+  /** Another tab. The address and Back are the frame's (the kit's Shell). */
+  go(tab: Tab) {
     this.tab = tab;
     this.tell();
   }
@@ -510,7 +503,7 @@ export class Model {
       listen: (fn) => tapped.listen(fn),
       close: () => tapped.close(),
     };
-    const s = new Session(gated, { message: ping.message, match: (m) => this.pinged(m) }, TIMEOUT_MS);
+    const s = new Session(gated, { message: ping.message, match: (m) => this.pinged(m) }, TIMEOUT_MS, undefined, { ownOnly: true }); // a unit in update mode must hear nothing but the file
     this.session = s;
     this.keys = new Keys(s, {
       down: (x, c) => this.keyJob(x, c, true),
@@ -871,9 +864,10 @@ export class Model {
   fwStepRefused(step: FwStep): boolean {
     return !!this.fwStepWhy(step);
   }
-  /** Step 7's It is back on: the owner says the unit has restarted. Step 8 then, still quiet until Ask the unit. */
+  /** Step 7's It is back on: the owner says the unit has restarted; also at step 6 after a send that didn't go through, which wrote nothing. Step 8 then,
+   *  still quiet until Ask the unit. */
   backOn(): boolean {
-    if (this.fw.step !== "restart" || this.fw.busy) return false;
+    if (!(this.fw.step === "restart" || (this.fw.step === "send" && ["stopped", "failed"].includes(this.fw.result))) || this.fw.busy) return false;
     this.fw = { ...this.fw, step: "check", error: "", afterSend: this.fw.afterSend ? "back" : "" };
     if (this.mode === "demo") this.demoQuiet = this.quietFor("check");
     else this.noteUnit();
@@ -1025,6 +1019,7 @@ export class Model {
     };
     try {
       await sendPaced(port, f.syx, {
+        sha: f.sha,
         gapMs: this.gapMs,
         signal: stop.signal,
         onProgress: (done, total, msLeft) => ((this.fw = { ...this.fw, done, total, msLeft }), this.tell()),
@@ -1081,8 +1076,8 @@ export class Model {
       this.fw = { ...this.fw, busy: "", result: versionWords(this.version) };
     } catch (e) {
       let result = e instanceof NoAnswer ? "no answer" : String(e);
-      // after going back the monitor is meant to be silent: Novation's own globals request says whether its OS runs
-      if (result === "no answer" && this.fw.file?.stock) result = (await this.stockVersion(s)) ?? "no answer";
+      // Novation's OS never answers our ping: its own globals request says whether it runs (after going back, or after a send that was stopped)
+      if (result === "no answer") result = (await this.stockVersion(s)) ?? "no answer";
       this.fw = { ...this.fw, busy: "", result };
     }
     this.tell();

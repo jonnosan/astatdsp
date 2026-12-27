@@ -1,6 +1,6 @@
 {
   "name": "astatdsp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "A web page for the Novation A-Station running our OS 3.0.05: its front panel live, its sound, and DSP programs of our own. Not made or endorsed by Novation or Focusrite.",
   "license": "MIT",
@@ -9,12 +9,13 @@
   "scripts": {
     "dev": "vite",
     "build": "npm run typecheck && vite build && npm run single",
-    "single": "DEMO_ONLY=1 vite build && node tools/single.mjs",
+    "single": "DEMO_ONLY=1 vite build && node node_modules/jtx-panel-kit/src/build/single.mjs dist/demo-parts/ dist/astatdsp-demo.html",
     "browser": "uv run --no-project --with playwright python tests/browser.py",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
+    "jtx-panel-kit": "file:../jtx-panel-kit-v1",
     "preact": "11.2.0"
   },
   "devDependencies": {

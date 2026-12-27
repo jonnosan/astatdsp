@@ -21,7 +21,7 @@
  *    chosen by the program's category (its last digit), not the factory sound.
  *
  *  Replies come after one loop of 5 ms plus the bytes' time at 31,250 baud, roughly as a DIN cable would bring them. */
-import { Simulator } from "../kit/src/core/simulator.js";
+import { Simulator } from "jtx-panel-kit/core/simulator";
 import { DUMP, GLOBAL, HEAD, KEY, MON, OP, PANEL_BYTES, afterTaking, b7, nibbles, u7, unNibble } from "./device.js";
 import { KNOBS, NO_SELECTION, PROGRAM_BYTES, SWITCHES, knobBySlot, mix12, mixFromLevels, switchById, switchKey, type KnobDef, type Selection } from "./params.js";
 import { charOf as charOfSeg, segmentsOf } from "./segments.js";

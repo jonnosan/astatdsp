@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import { BLOCK, decode, encode, FirmwareFileError } from "../src/firmware/osfile";
 import { makeFirmware } from "../src/firmware/make";
-import { sendFirmware } from "../src/firmware/send";
+import { sendPaced, sha256 } from "../src/fwbridge";
 import { RESULT_SHA256 } from "../src/firmware/recipe";
 
 function fakeImage(blocks = 3): Uint8Array {
@@ -46,22 +46,29 @@ describe("makeFirmware", () => {
   });
 });
 
-describe("sendFirmware", () => {
-  it("sends every message, in order, one at a time, with progress", async () => {
+describe("sending it", () => {
+  const port = (send: (m: Uint8Array) => void) => ({ name: "t", send, listen: () => () => undefined, close: () => undefined });
+  const go = async (send: (m: Uint8Array) => void, o: Partial<Parameters<typeof sendPaced>[2]> = {}) => {
     const syx = encode(fakeImage());
-    const sent: Uint8Array[] = [];
-    const prog: number[] = [];
-    const n = await sendFirmware((m) => { sent.push(m); }, syx, { gapMs: 0, onProgress: (k) => prog.push(k), sleep: async () => {} });
-    expect(n).toBe(5);
-    expect(sent.map((m) => m[0])).toEqual([0xf0, 0xf0, 0xf0, 0xf0, 0xf0]);
-    expect(Uint8Array.from(sent.flatMap((m) => [...m]))).toEqual(syx);
-    expect(prog).toEqual([1, 2, 3, 4, 5]);
+    return sendPaced(port(send), syx, { sha: await sha256(syx), gapMs: 0, signal: new AbortController().signal, onProgress: () => undefined, ...o });
+  };
+  it("sends every message, in order, one at a time, with progress", async () => {
+    const sent: Uint8Array[] = [], prog: number[][] = [];
+    expect(await go((m) => void sent.push(m), { gapMs: 2, onProgress: (...a) => prog.push(a) })).toBe(5);
+    expect(Uint8Array.from(sent.flatMap((m) => [...m]))).toEqual(encode(fakeImage()));
+    expect(prog).toEqual([[1, 5, 8], [2, 5, 6], [3, 5, 4], [4, 5, 2], [5, 5, 0]]);
   });
   it("stops when asked, before the next message", async () => {
     const ac = new AbortController();
-    const sent: Uint8Array[] = [];
-    await expect(sendFirmware((m) => { sent.push(m); if (sent.length === 2) ac.abort(); }, encode(fakeImage()),
-      { signal: ac.signal, sleep: async () => {} })).rejects.toThrow(/stopped/);
-    expect(sent.length).toBe(2);
+    let n = 0;
+    await expect(go(() => { if (++n === 2) ac.abort(); }, { signal: ac.signal })).rejects.toMatchObject({ name: "AbortError" });
+    expect(n).toBe(2);
+  });
+  it("a file that isn't the one that was checked is not sent, and what the port throws is thrown on", async () => {
+    let n = 0;
+    await expect(go(() => void n++, { sha: "00" })).rejects.toThrow(/Nothing was sent/);
+    expect(n).toBe(0);
+    class Cut extends Error {}
+    await expect(go(() => { throw new Cut("gone"); })).rejects.toBeInstanceOf(Cut);
   });
 });
