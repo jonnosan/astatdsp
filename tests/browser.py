@@ -267,7 +267,7 @@ def sounds_walk(v, phone):
     v.tab("Sounds")
     check("Sounds: says it works on Novation's OS too", v.wait_text("#sounds", "Novation's OS 2.1.02 and on ours", 3))
     check("Sounds: the current sound and following no longer labelled (both tried on our unit)", v.wait_text("#current", "The current sound", 2) and "UNTESTED" not in v.text("#current"))
-    check("Sounds: only choosing a program labelled untested", "UNTESTED" not in v.text("#programs h3") and v.wait_text("#programs", "Choose it on the unit", 1) and v.p.locator("#programs .untested").count() == 1)
+    check("Sounds: choosing a program no longer labelled untested (tried on our unit)", "UNTESTED" not in v.text("#programs h3") and v.wait_text("#programs", "Choose it on the unit", 1) and v.p.locator("#programs .untested").count() == 0)
     v.click("#read-current")
     check("Sounds: the current sound shown", v.wait_text("#shown h2", "The current sound", 5))
     check("Sounds: grouped as a player thinks", all(v.p.locator(f"#shown [data-group='{g}']").count() == 1 for g in ["Oscillators", "Filter", "Envelopes", "LFOs", "Effects", "Arpeggiator"]))
