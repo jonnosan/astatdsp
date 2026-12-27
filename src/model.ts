@@ -844,8 +844,10 @@ export class Model {
    *  notes held on the old one are let go when it has ended. */
   setChannel(ch: number) {
     if (ch < 1 || ch > 16) return;
+    if (ch === this.channel) return;
     const s = this.session;
-    if (s && this.offsGo) this.notesOff();
+    // notes held on the old channel are let go there; with none held nothing is sent (a fresh page, its channel read from the unit)
+    if (s && this.offsGo && this.notes.size) this.notesOff();
     else {
       if (s && this.heldBy && this.notes.size) this.oweOffs(this.channel, this.notes);
       this.notes.clear();
