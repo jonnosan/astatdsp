@@ -1,6 +1,6 @@
 {
   "name": "astatdsp",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "A web page for the Novation A-Station running our OS 3.0.05: its front panel live, its sound, and DSP programs of our own. Not made or endorsed by Novation or Focusrite.",
   "license": "MIT",
