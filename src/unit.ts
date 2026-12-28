@@ -361,6 +361,7 @@ export class DemoUnit extends Simulator implements Patch {
   knob(slot: number, value: number, by: "page" | "hand") {
     const k = knobBySlot.get(slot);
     if (!k) return;
+    value = k.part?.value(value) ?? value; // as the real one takes its own knobs
     this.setKnob(k, value);
     this.note(`${k.label} turned to ${value}${by === "hand" ? " on the unit" : ""}`);
     const key = k.key(this.selection), ch = this.tx - 1;

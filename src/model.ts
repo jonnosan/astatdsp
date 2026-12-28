@@ -35,7 +35,7 @@ import { Echoes } from "./echo.js";
 import { DSP_KEY, FW_KEY, Marks, STORE_KEY, type Mark, type Seen } from "./marks.js";
 import { Driver, UnitState, type UnitRecord } from "./driver.js";
 import { describer } from "./meaning.js";
-import { KNOBS, NO_SELECTION, PROGRAM_BYTES, SWITCHES, mix12, mixFromLevels, switchKey, type KnobDef, type Selection } from "./params.js";
+import { KNOBS, sentBy, NO_SELECTION, PROGRAM_BYTES, SWITCHES, mix12, mixFromLevels, switchKey, type KnobDef, type Selection, type Key } from "./params.js";
 import { Synth } from "./sound.js";
 import { Sounds } from "./sounds.js";
 import { DemoUnit, VERSION, keyName, type Firmware } from "./unit.js";
@@ -272,6 +272,10 @@ export class Model {
   private poller: Poller | null = null;
   private offs: (() => void)[] = [];
   private setAt = new Map<string, number>();
+  private moved = false;
+  private movedAt: ReturnType<typeof setTimeout> | null = null;
+  /** knobs that were turned here and follow a switch, until the unit has said what they set: what stood there before */
+  private guessed = new Map<string, { key: string; value: number | undefined; from: "dump" | "unit" | "page" }>();
   private nrpnIn: number | null = null;
   private ears = new Set<() => void>();
 
@@ -366,6 +370,18 @@ export class Model {
   go(tab: Tab) {
     this.tab = tab;
     this.tell();
+    this.catchUp();
+  }
+  /** The unit went to another program: the knobs show the one before until the sound is read again. That is done when somebody looks at them. */
+  soundMoved() {
+    this.moved = true;
+    if (this.movedAt) clearTimeout(this.movedAt);
+    this.movedAt = setTimeout(() => ((this.movedAt = null), this.catchUp()), 150); // the unit takes the new one in; and somebody may be stepping through them
+  }
+  private catchUp() {
+    if (!this.moved || this.movedAt || this.tab !== "Play" || this.cantSend) return;
+    this.moved = false;
+    void this.readSound();
   }
   /** whether the message coming in now is the port handing back one the page sent */
   /** A job of that kind that broke off in this browser (the tab closed or reloaded, or another unit started, during it), said
@@ -657,6 +673,7 @@ export class Model {
   }
   /** The current sound's bytes: what the knobs show. */
   takeSound(d: Uint8Array) {
+    this.guessed.clear(); // what stood there before is another sound's by now
     for (const [key, at] of PROGRAM_BYTES) this.setValue(key, d[at] ?? 0, "dump");
     this.setValue("mix12", mixFromLevels(d[37] ?? 0, d[38] ?? 0), "dump");
   }
@@ -698,8 +715,16 @@ export class Model {
     else key = `cc${n}`;
     if (Date.now() - (this.setAt.get(key) ?? 0) < HOLD_MS) return;
     this.setValue(key, v, "unit");
-    // one knob for two LFOs: which one it sets is known only by what it sends, and the page shows that one
-    if (n === 80 || n === 82 || n === 83 || n === 85) this.switches.set("lfoSelect", n >= 83 ? 1 : 0);
+    // one knob for two LFOs, three oscillators or three sources: which one it sets is known only by what it sends, and the page shows that one
+    const from = sentBy.get(key as Key);
+    if (from) {
+      const { osc, lfo, pwm, src } = from.at;
+      for (const [name, at] of [["oscSelect", osc], ["lfoSelect", lfo], ["pwmSource", pwm], ["source", src]] as const) if (at !== undefined) this.switches.set(name, at);
+      // turned from the page before that was known: what the page took it for has not moved
+      const was = this.guessed.get(from.id);
+      if (was && was.key !== key) was.value === undefined ? (this.values.delete(was.key), this.origin.delete(was.key)) : this.setValue(was.key, was.value, was.from);
+      this.guessed.delete(from.id);
+    }
     if (n === 72 || n === 73) this.setValue("mix12", mixFromLevels(this.values.get("cc72") ?? 0, this.values.get("cc73") ?? 0), "unit");
     const k = KNOBS.find((x) => x.key(this.selection) === key) ?? (n === 72 || n === 73 ? KNOBS.find((x) => x.id === "mix12") : undefined);
     if (k) this.touch(k, "unit");
@@ -738,8 +763,9 @@ export class Model {
   turn(k: KnobDef, value: number) {
     const why = this.cantSend;
     if (why) return void (this.message !== why && this.say(why));
-    const v = Math.max(0, Math.min(127, Math.round(value)));
-    const key = k.key(this.selection);
+    const v = Math.max(k.part?.lo ?? 0, Math.min(k.part?.hi ?? 127, Math.round(value)));
+    const key = k.key(this.selection), asKnob = this.knobsBy === "knob" && !!this.build?.panel;
+    if (asKnob && k.follows && !this.guessed.has(k.id)) this.guessed.set(k.id, { key, value: this.values.get(key), from: this.origin.get(key) ?? "dump" });
     this.setValue(key, v, "page");
     if (k.id === "mix12") mix12(v).forEach((l, i) => this.setValue(`cc${72 + i}`, l, "page"));
     this.setAt.set(key, Date.now());
@@ -747,8 +773,8 @@ export class Model {
     this.tell();
     const s = this.session;
     if (!s) return;
-    if (this.knobsBy === "knob" && this.build?.panel) {
-      s.run((x) => x(knobReading(k.slot, v), replyTo(OP.knob)), { key: `knob${k.slot}`, control: true }).catch(this.oops);
+    if (asKnob) {
+      s.run((x) => x(knobReading(k.slot, k.part?.at(v) ?? v), replyTo(OP.knob)), { key: `knob${k.slot}`, control: true }).catch(this.oops);
     } else {
       const ch = this.channel;
       const msgs = key === "mix12" ? mix12(v).map((l, i) => cc(ch, 72 + i, l)) : key.startsWith("n") ? nrpn(ch, Number(key.slice(1)), v) : [cc(ch, Number(key.slice(2)), v)];
@@ -1369,6 +1395,10 @@ export class Model {
     this.origin.clear();
     this.switches.clear();
     this.setAt.clear();
+    this.guessed.clear();
+    this.moved = false;
+    if (this.movedAt) clearTimeout(this.movedAt);
+    this.movedAt = null;
     this.nrpnIn = null;
     this.touched = null;
     this.txChannel = null;

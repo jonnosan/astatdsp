@@ -222,13 +222,14 @@ function KnobView({ k, d, m }: { k: P["knobs"][number]; d: KnobDef; m: Model }) 
   /** a drag: where it began, and for a touch which way it goes once it has moved (up and down turns, sideways scrolls) */
   const drag = useRef<{ y: number; x: number; v: number; touch: boolean; axis: "" | "x" | "y"; lastX: number } | null>(null);
   const set = (n: number) => m.turn(d, n);
-  const angle = -135 + (270 * val) / 127;
+  const lo = d.part?.lo ?? 0, hi = d.part?.hi ?? 127, pull = 1.5 * (127 / (hi - lo)), few = hi - lo < 40; // the same way of the hand for the whole turn
+  const angle = -135 + (270 * (Math.max(lo, Math.min(hi, val)) - lo)) / (hi - lo);
   const t = ((angle - 90) * Math.PI) / 180, r = k.r;
   const off = m.ignored(d.id);
   const words = `${known ? `${val}: ${d.say(val)}` : "not read yet"}${off ? `; ${off}` : ""}`;
   const ccText = d.print(m.selection);
   return (
-    <g class={`control knob ${known ? "" : "unread"} ${off ? "ignored" : ""}`} role="slider" tabindex={0} aria-label={`${d.label} (${ccText})`} aria-valuemin={0} aria-valuemax={127} aria-valuenow={known ? val : undefined} aria-valuetext={words} data-knob={d.id}
+    <g class={`control knob ${known ? "" : "unread"} ${off ? "ignored" : ""}`} role="slider" tabindex={0} aria-label={`${d.label} (${ccText})`} aria-valuemin={lo} aria-valuemax={hi} aria-valuenow={known ? val : undefined} aria-valuetext={words} data-knob={d.id}
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         const touch = e.pointerType !== "mouse";
@@ -251,20 +252,20 @@ function KnobView({ k, d, m }: { k: P["knobs"][number]; d: KnobDef; m: Model }) 
             g.lastX = e.clientX;
             return;
           }
-          return set(g.v + (g.y - e.clientY) / (e.shiftKey ? 6 : 1.5));
+          return set(g.v + (g.y - e.clientY) / (e.shiftKey ? 4 * pull : pull));
         }
-        set(g.v + (g.y - e.clientY + (e.clientX - g.x) * 0.6) / (e.shiftKey ? 6 : 1.5));
+        set(g.v + (g.y - e.clientY + (e.clientX - g.x) * 0.6) / (e.shiftKey ? 4 * pull : pull));
       }}
       onPointerUp={() => (drag.current = null)} onPointerCancel={() => (drag.current = null)}
       onWheel={(e) => {
         // only a knob that has the focus: otherwise the wheel scrolls the page, as over anything else
         if (!wheelTurns(e.currentTarget, typeof document === "undefined" ? null : document.activeElement)) return;
         e.preventDefault();
-        set(val - Math.sign(e.deltaY) * (e.shiftKey ? 1 : 3));
+        set(val - Math.sign(e.deltaY) * (e.shiftKey || few ? 1 : 3));
       }}
       onKeyDown={(e) => {
-        const s = e.shiftKey ? 1 : 3;
-        const n = { ArrowUp: val + s, ArrowRight: val + s, ArrowDown: val - s, ArrowLeft: val - s, PageUp: val + 16, PageDown: val - 16, Home: 0, End: 127 }[e.key];
+        const s = e.shiftKey || few ? 1 : 3, page = few ? 4 : 16;
+        const n = { ArrowUp: val + s, ArrowRight: val + s, ArrowDown: val - s, ArrowLeft: val - s, PageUp: val + page, PageDown: val - page, Home: lo, End: hi }[e.key];
         if (n === undefined) return;
         e.preventDefault();
         set(n);

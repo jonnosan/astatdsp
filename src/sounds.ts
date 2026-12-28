@@ -526,9 +526,10 @@ export class Sounds {
   /** What the unit sends by itself: a program chosen on its panel goes out as CC 32 + program change on its Tx channel. Read
    *  the current sound again shortly after, only while our firmware answers (until then the page sends nothing by itself). */
   heard(x: Uint8Array) {
-    if (!this.follow || this.m.echoing || (x[0]! & 0xf0) !== 0xc0) return;
+    if (this.m.echoing || (x[0]! & 0xf0) !== 0xc0) return;
     if ((x[0]! & 15) + 1 !== (this.m.txChannel ?? this.m.channel)) return;
-    if (!this.m.linked || this.busy || this.m.tab !== "Sounds") return;
+    if (this.m.tab !== "Sounds" || !this.follow) return this.m.soundMoved(); // the knobs on Play show the current sound too
+    if (!this.m.linked || this.busy) return;
     if (this.followAt) clearTimeout(this.followAt);
     this.followAt = setTimeout(() => {
       this.followAt = null;

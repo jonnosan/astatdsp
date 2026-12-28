@@ -33,7 +33,27 @@ export interface KnobDef {
   say(v: number): string;
   /** the knob changes with a switch: say which */
   follows?: string;
+  /** a knob whose whole turn covers only a part of the CC's values */
+  part?: Part;
 }
+
+/** Semitone and detune. As a CC and in a stored sound they are 64 + semitones and 64 + cents, one for one. The unit's own knobs, and so op 08, spread the
+ *  range over their whole turn. `first`: at which of the knob's 128 positions each value begins, measured on our unit (3.0.05, 28 Dec 2026: every position sent,
+ *  and the current sound read after each; the same for all 128 CC values). */
+export class Part {
+  constructor(readonly lo: number, private readonly first: readonly number[]) {}
+  get hi() { return this.lo + this.first.length - 1; }
+  /** the value the unit takes from its knob at `at` */
+  value(at: number) { return this.lo + this.first.filter((x) => x <= at).length - 1; }
+  /** where its knob must stand for `v`: the middle of its positions */
+  at(v: number) { const i = Math.max(0, Math.min(this.first.length - 1, v - this.lo)); return ((this.first[i] ?? 0) + (this.first[i + 1] ?? 128) - 1) >> 1; }
+}
+const SEMITONES = new Part(52, [
+  0, 4, 9, 14, 20, 25, 30, 35, 41, 46, 51, 56, 61, 67, 72, 77, 82, 88, 93, 98, 103, 109, 114, 119, 124]);
+const CENTS = new Part(14, [
+  0, 1, 3, 4, 5, 6, 8, 9, 10, 12, 13, 14, 15, 17, 18, 19, 20, 22, 23, 24, 25, 27, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 41, 42,
+  43, 44, 46, 47, 48, 50, 51, 52, 53, 55, 56, 57, 58, 60, 61, 62, 63, 65, 66, 67, 69, 70, 71, 72, 74, 75, 76, 77, 79, 80, 81, 83, 84, 85,
+  86, 88, 89, 90, 91, 93, 94, 95, 96, 98, 99, 100, 102, 103, 104, 105, 107, 108, 109, 110, 112, 113, 114, 115, 117, 118, 119, 121, 122, 123, 124, 126, 127]);
 
 const signed = (v: number) => (v === 64 ? "0" : v > 64 ? `+${v - 64}` : `−${64 - v}`);
 /** A signed depth in words: "no vibrato" at the centre, "vibrato +12" either side. */
@@ -57,7 +77,7 @@ export const curve = {
   lfoDelay: (v: number) => (5 * v) / 127,
   porta: (v: number) => (v === 0 ? 0 : exp(0.005, 5, v)),
   semis: (v: number) => Math.max(-12, Math.min(12, v - 64)),
-  cents: (v: number) => Math.round(((v - 64) * 50) / 64),
+  cents: (v: number) => Math.max(-50, Math.min(50, v - 64)),
   /** a signed depth, -1 to +1 */
   depth: (v: number) => Math.max(-1, Math.min(1, (v - 64) / 63)),
   pulse: (v: number) => Math.max(0.05, Math.min(0.95, 0.5 + ((v - 64) / 64) * 0.45)),
@@ -67,17 +87,20 @@ const ccAt = (n: number): Key => `cc${n}`;
 const osc = (base: number) => (s: Selection) => ccAt(base + 8 * s.osc);
 const oscPrint = (base: number) => (s: Selection) => `CC ${base + 8 * s.osc}`;
 
+/** a level of that knob: it goes to 126 */
+const share = (v: number) => (v ? `${Math.round((100 * v) / 126)} %` : "off");
+
 export const KNOBS: KnobDef[] = [
   { id: "volume", label: "volume", section: "master", slot: 0, key: () => "cc7", print: () => "CC 7", say: (v) => (v === 0 ? "silent" : pct(v)) },
   { id: "porta", label: "porta/data", section: "master", slot: 1, key: () => "cc5", print: () => "CC 5", say: (v) => (v === 0 ? "no glide" : `glide ≈ ${secs(curve.porta(v))}`) },
   { id: "lfoSpeed", label: "speed", section: "lfo", slot: 2, key: (s) => ccAt(s.lfo ? 83 : 80), print: (s) => `CC ${s.lfo ? 83 : 80}`, say: (v) => (v === 0 ? "stopped (0 Hz)" : hz(curve.lfoHz(v))), follows: "lfo select" },
   { id: "lfoDelay", label: "delay", section: "lfo", slot: 3, key: (s) => ccAt(s.lfo ? 85 : 82), print: (s) => `CC ${s.lfo ? 85 : 82}`, say: (v) => (v === 0 ? "no delay" : `fades in over ≈ ${secs(curve.lfoDelay(v))}`), follows: "lfo select" },
-  { id: "semitone", label: "semitone", section: "osc", slot: 4, key: osc(40), print: oscPrint(40), say: (v) => `${curve.semis(v) > 0 ? "+" : ""}${curve.semis(v)} semitones`, follows: "osc select" },
-  { id: "detune", label: "detune", section: "osc", slot: 5, key: osc(41), print: oscPrint(41), say: (v) => `${curve.cents(v) > 0 ? "+" : ""}${curve.cents(v)} cents`, follows: "osc select" },
+  { id: "semitone", label: "semitone", section: "osc", slot: 4, key: osc(40), print: oscPrint(40), say: (v) => `${curve.semis(v) > 0 ? "+" : ""}${curve.semis(v)} semitones`, follows: "osc select", part: SEMITONES },
+  { id: "detune", label: "detune", section: "osc", slot: 5, key: osc(41), print: oscPrint(41), say: (v) => `${curve.cents(v) > 0 ? "+" : ""}${curve.cents(v)} cents`, follows: "osc select", part: CENTS },
   { id: "pw", label: "pulse width", section: "osc", slot: 6, key: (s) => ccAt((s.pwm ? 46 : 45) + 8 * s.osc), print: (s) => `CC ${(s.pwm ? 46 : 45) + 8 * s.osc}`, say: (v) => `${Math.round(curve.pulse(v) * 100)} % pulse${v === 64 ? " (the centre: square)" : ` (${signed(v)})`}`, follows: "osc select, pwm source (lfo2: the PWM depth, CC 46; inferred)" },
   { id: "oscModEnv", label: "mod env depth", section: "osc", slot: 7, key: osc(44), print: oscPrint(44), say: depth("pitch from the mod envelope"), follows: "osc select" },
   { id: "oscLfo1", label: "lfo1 depth", section: "osc", slot: 8, key: osc(43), print: oscPrint(43), say: depth("vibrato"), follows: "osc select" },
-  { id: "mix12", label: "osc 1 · 1&2 · 2", section: "mixer", slot: 9, key: () => "mix12", print: () => "CC 72/73", say: (v) => `osc 1 ${pct(mix12(v)[0])}, osc 2 ${pct(mix12(v)[1])}` },
+  { id: "mix12", label: "osc 1 · 1&2 · 2", section: "mixer", slot: 9, key: () => "mix12", print: () => "CC 72/73", say: (v) => `osc 1 ${share(mix12(v)[0])}, osc 2 ${share(mix12(v)[1])}` },
   { id: "osc3", label: "osc3", section: "mixer", slot: 10, key: () => "cc74", print: () => "CC 74", say: (v) => (v === 0 ? "off" : pct(v)) },
   { id: "level", label: "level", section: "mixer", slot: 0x12, key: (s) => ccAt(75 + s.src), print: (s) => `CC ${75 + s.src}`, say: (v) => (v === 0 ? "off" : pct(v)), follows: "source" },
   { id: "cutoff", label: "frequency", section: "filter", slot: 0x0b, key: () => "cc105", print: () => "CC 105", say: (v) => `≈ ${hz(curve.cutoff(v))}` },
@@ -96,12 +119,27 @@ export const KNOBS: KnobDef[] = [
 ];
 export const knobById = new Map(KNOBS.map((k) => [k.id, k]));
 export const knobBySlot = new Map(KNOBS.map((k) => [k.slot, k]));
-
-/** The mixer's one knob for oscillators 1 and 2, as two levels: full osc 1 at the left, both full in the middle (inferred). */
-export function mix12(v: number): [number, number] {
-  return [Math.min(127, 2 * (127 - v)), Math.min(127, 2 * v)];
+/** What a CC says about the switches: the knob that sent it, and how the switches it follows stand for it to be that CC. CC 46: pulse width, osc 1, pwm by lfo2. */
+export const sentBy = new Map<Key, { id: string; at: Partial<Selection> }>();
+for (const k of KNOBS) if (k.follows) for (let osc = 0; osc < 3; osc++) for (let lfo = 0; lfo < 2; lfo++) for (let pwm = 0; pwm < 2; pwm++) for (let src = 0; src < 3; src++) {
+  const key = k.key({ osc, lfo, pwm, src });
+  if (!sentBy.has(key)) sentBy.set(key, { id: k.id, at: k.section === "lfo" ? { lfo } : k.section === "mixer" ? { src } : k.id === "pw" ? { osc, pwm } : { osc } });
 }
-export const mixFromLevels = (a: number, b: number) => Math.max(0, Math.min(127, Math.round((b - a + 127) / 2)));
+
+/** The mixer's one knob for oscillators 1 and 2, as two levels (CC 72 and 73): osc 1 comes in over the first third of its turn, osc 2 joins it over the second,
+ *  and osc 1 goes out over the last. Fully left both are silent. Measured on our unit, all 128 positions (28 Dec 2026). */
+export function mix12(v: number): [number, number] {
+  return [v <= 84 ? Math.min(126, 3 * v) : 3 * (127 - v), Math.max(0, Math.min(126, 3 * (v - 42)))];
+}
+/** Where that knob would stand for two levels; for levels that it can't set itself, the nearest place. */
+export function mixFromLevels(a: number, b: number): number {
+  let best = 0, least = Infinity;
+  for (let v = 0; v < 128; v++) {
+    const [x, y] = mix12(v), far = (x - Math.min(126, a)) ** 2 + (y - Math.min(126, b)) ** 2;
+    if (far < least) (least = far), (best = v);
+  }
+  return best;
+}
 
 export interface SwitchDef {
   id: string;
