@@ -233,9 +233,9 @@ export class Sounds {
   /** Read the current sound (request 40) and show it; the Play tab's knobs take its values too. */
   async readCurrent() {
     await this.hold("reading the current sound", false, async () => {
-      const d = await this.readCurrentNow();
+      const asked = Date.now(), d = await this.readCurrentNow();
       this.shown = { what: "the current sound", program: null, data: d.data, version: d.version, at: Date.now() };
-      this.m.takeSound(d.data);
+      this.m.takeSound(d.data, asked);
       this.tell({ result: "" });
     });
   }
@@ -258,9 +258,9 @@ export class Sounds {
       const port = this.m.session!.port;
       for (const x of programChange(this.m.channel, n)) port.send(x);
       await this.wait(this.m.mode === "demo" ? 30 : 250);
-      const d = await this.readCurrentNow();
+      const asked = Date.now(), d = await this.readCurrentNow();
       this.shown = { what: `the current sound: program ${n}`, program: n, data: d.data, version: d.version, at: Date.now() };
-      this.m.takeSound(d.data);
+      this.m.takeSound(d.data, asked);
       this.tell({ result: `Program ${n} chosen on the unit (MIDI channel ${this.m.channel}).` });
     });
   }
@@ -398,10 +398,10 @@ export class Sounds {
     await this.hold("trying a sound from the file", false, async () => {
       this.m.session!.port.send(soundMessage(s.data, s.version));
       await this.wait(this.m.mode === "demo" ? 20 : 150);
-      const d = await this.readCurrentNow();
+      const asked = Date.now(), d = await this.readCurrentNow();
       const off = differ(d.data, afterTaking(s.data, s.version));
       this.shown = { what: "the current sound (from the file, not stored)", program: null, data: d.data, version: d.version, at: Date.now(), file: { name, version: s.version } };
-      this.m.takeSound(d.data);
+      this.m.takeSound(d.data, asked);
       if (off.length) throw new NotTaken(`The unit's current sound differs from the file in ${off.length} byte${off.length === 1 ? "" : "s"} (${off.slice(0, 6).join(", ")}${off.length > 6 ? ", …" : ""}): it may not have taken it.`);
       this.tell({ result: `The unit plays it now (read back: the same). It is not stored: choosing a program or switching off undoes it.` });
     });
@@ -529,11 +529,12 @@ export class Sounds {
     if (this.m.echoing || (x[0]! & 0xf0) !== 0xc0) return;
     if ((x[0]! & 15) + 1 !== (this.m.txChannel ?? this.m.channel)) return;
     if (this.m.tab !== "Sounds" || !this.follow) return this.m.soundMoved(); // the knobs on Play show the current sound too
-    if (!this.m.linked || this.busy) return;
+    if (!this.m.linked || this.busy) return this.m.soundMoved(); // Play reads it when it is looked at
     if (this.followAt) clearTimeout(this.followAt);
     this.followAt = setTimeout(() => {
       this.followAt = null;
       if (!this.busy && !this.m.session?.busy.why) void this.readCurrent();
+      else this.m.soundMoved();
     }, 150);
   }
 }

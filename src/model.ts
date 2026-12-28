@@ -35,7 +35,7 @@ import { Echoes } from "./echo.js";
 import { DSP_KEY, FW_KEY, Marks, STORE_KEY, type Mark, type Seen } from "./marks.js";
 import { Driver, UnitState, type UnitRecord } from "./driver.js";
 import { describer } from "./meaning.js";
-import { KNOBS, sentBy, NO_SELECTION, PROGRAM_BYTES, SWITCHES, mix12, mixFromLevels, switchKey, type KnobDef, type Selection, type Key } from "./params.js";
+import { KNOBS, mixWords, sentBy, NO_SELECTION, PROGRAM_BYTES, SWITCHES, mix12, mixFromLevels, switchKey, type KnobDef, type Selection, type Key } from "./params.js";
 import { Synth } from "./sound.js";
 import { Sounds } from "./sounds.js";
 import { DemoUnit, VERSION, keyName, type Firmware } from "./unit.js";
@@ -379,7 +379,8 @@ export class Model {
     this.movedAt = setTimeout(() => ((this.movedAt = null), this.catchUp()), 150); // the unit takes the new one in; and somebody may be stepping through them
   }
   private catchUp() {
-    if (!this.moved || this.movedAt || this.tab !== "Play" || this.cantSend) return;
+    if (!this.moved || this.movedAt || this.tab !== "Play" || this.mode === "none") return;
+    if (this.cantSend) return void (this.movedAt = setTimeout(() => ((this.movedAt = null), this.catchUp()), 500)); // a job has the unit: after it. Nothing goes out for the asking
     this.moved = false;
     void this.readSound();
   }
@@ -664,18 +665,34 @@ export class Model {
     try {
       const g = await s.run((x) => x(dumpRequest(DUMP.askGlobals, v), (m) => (this.echoIn ? undefined : dumpData(m, DUMP.globals)), 2500));
       if (g) this.takeGlobals(g);
-      const d = await s.run((x) => x(dumpRequest(DUMP.askSound, v), (m) => (this.echoIn ? undefined : dumpData(m, DUMP.sound)), 2500));
-      if (d) this.takeSound(d);
+      let asked = 0;
+      const d = await s.run((x) => ((asked = Date.now()), x(dumpRequest(DUMP.askSound, v), (m) => (this.echoIn ? undefined : dumpData(m, DUMP.sound)), 2500)));
+      if (d) this.takeSound(d, asked);
     } catch {
       /* not answered: the knobs stay "not read" */
     }
     this.tell();
   }
-  /** The current sound's bytes: what the knobs show. */
-  takeSound(d: Uint8Array) {
-    this.guessed.clear(); // what stood there before is another sound's by now
-    for (const [key, at] of PROGRAM_BYTES) this.setValue(key, d[at] ?? 0, "dump");
-    this.setValue("mix12", mixFromLevels(d[37] ?? 0, d[38] ?? 0), "dump");
+  /** The current sound's bytes: what the knobs show. `asked`: when they were asked for; a knob turned here since then is newer than they are. */
+  takeSound(d: Uint8Array, asked = Infinity) {
+    const newer = (key: string) => (this.setAt.get(key) ?? 0) >= asked;
+    const guesses = new Map([...this.guessed.values()].map((g) => [g.key, g]));
+    for (const [key, at] of PROGRAM_BYTES) {
+      const v = d[at] ?? 0, g = guesses.get(key);
+      if (g) (g.value = v), (g.from = "dump"); // if the unit then says that it was another one: this stands there
+      if (!newer(key === "cc72" || key === "cc73" ? "mix12" : key)) this.setValue(key, v, "dump");
+    }
+    if (!newer("mix12")) this.setValue("mix12", this.mixPlace(d[37] ?? 0, d[38] ?? 0), "dump");
+  }
+  /** Where the osc 1 / 2 knob stands for two levels: where it is, if they are what that gives (two places give both full). */
+  private mixPlace(a: number, b: number): number {
+    const at = this.values.get("mix12");
+    return at !== undefined && mix12(at).join() === [a, b].join() ? at : mixFromLevels(a, b);
+  }
+  /** A knob's value in words. The mix from its two levels: a stored sound can have some that the knob can't make. */
+  sayOf(k: KnobDef): string {
+    const a = this.values.get("cc72"), b = this.values.get("cc73");
+    return k.id === "mix12" && a !== undefined && b !== undefined ? mixWords(a, b) : k.say(this.valueOf(k) ?? 0);
   }
   /** The globals: the Rx channel (where notes, CCs and program changes go) and the Tx channel (where the unit's come from). */
   takeGlobals(g: Uint8Array) {
@@ -713,8 +730,8 @@ export class Model {
     if (n === 98) return void (this.nrpnIn = v);
     if (n === 6 && this.nrpnIn !== null) key = `n${this.nrpnIn}`;
     else key = `cc${n}`;
-    if (Date.now() - (this.setAt.get(key) ?? 0) < HOLD_MS) return;
-    this.setValue(key, v, "unit");
+    const held = Date.now() - (this.setAt.get(n === 72 || n === 73 ? "mix12" : key) ?? 0) < HOLD_MS; // just set from here: what comes is older, or the same
+    if (!held) this.setValue(key, v, "unit");
     // one knob for two LFOs, three oscillators or three sources: which one it sets is known only by what it sends, and the page shows that one
     const from = sentBy.get(key as Key);
     if (from) {
@@ -725,7 +742,8 @@ export class Model {
       if (was && was.key !== key) was.value === undefined ? (this.values.delete(was.key), this.origin.delete(was.key)) : this.setValue(was.key, was.value, was.from);
       this.guessed.delete(from.id);
     }
-    if (n === 72 || n === 73) this.setValue("mix12", mixFromLevels(this.values.get("cc72") ?? 0, this.values.get("cc73") ?? 0), "unit");
+    if (held) return this.tell();
+    if (n === 72 || n === 73) this.setValue("mix12", this.mixPlace(this.values.get("cc72") ?? 0, this.values.get("cc73") ?? 0), "unit");
     const k = KNOBS.find((x) => x.key(this.selection) === key) ?? (n === 72 || n === 73 ? KNOBS.find((x) => x.id === "mix12") : undefined);
     if (k) this.touch(k, "unit");
     this.tell();
@@ -742,7 +760,7 @@ export class Model {
   }
   private touch(k: KnobDef, by: Who) {
     const v = this.valueOf(k) ?? 0;
-    this.touched = { label: k.label, value: v, words: k.say(v), print: k.print(this.selection), by, at: Date.now() };
+    this.touched = { label: k.label, value: v, words: this.sayOf(k), print: k.print(this.selection), by, at: Date.now() };
   }
 
   // ---- actions from the page

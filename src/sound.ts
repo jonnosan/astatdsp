@@ -5,7 +5,7 @@
  *  arpeggiator, the LFO's S/H (played as a square), PWM from LFO 2.
  *
  *  It is made only on a click (the browser's rule for sound) and only where there is an AudioContext: never in the tests. */
-import { curve, mix12 } from "./params.js";
+import { curve } from "./params.js";
 
 export interface Patch {
   get(key: string): number;
@@ -55,8 +55,7 @@ class Voice {
       s.lfo2Gain.connect(f.detune);
     }
     // oscillators
-    const [l1, l2] = mix12(p.get("mix12"));
-    const levels = [l1, l2, p.get("cc74")];
+    const levels = [p.get("cc72"), p.get("cc73"), p.get("cc74")]; // not the mix knob's place: a stored sound can have levels that it can't make
     const pitchEnv = (o: number) => curve.depth(p.get(`cc${44 + 8 * o}`)) * 2400;
     for (let o = 0; o < 3; o++) {
       if (!levels[o]) continue;

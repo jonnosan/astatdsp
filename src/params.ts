@@ -88,7 +88,8 @@ const osc = (base: number) => (s: Selection) => ccAt(base + 8 * s.osc);
 const oscPrint = (base: number) => (s: Selection) => `CC ${base + 8 * s.osc}`;
 
 /** a level of that knob: it goes to 126 */
-const share = (v: number) => (v ? `${Math.round((100 * v) / 126)} %` : "off");
+const share = (v: number) => (v ? `${Math.min(100, Math.round((100 * v) / 126))} %` : "off");
+export const mixWords = (a: number, b: number) => `osc 1 ${share(a)}, osc 2 ${share(b)}`;
 
 export const KNOBS: KnobDef[] = [
   { id: "volume", label: "volume", section: "master", slot: 0, key: () => "cc7", print: () => "CC 7", say: (v) => (v === 0 ? "silent" : pct(v)) },
@@ -100,7 +101,7 @@ export const KNOBS: KnobDef[] = [
   { id: "pw", label: "pulse width", section: "osc", slot: 6, key: (s) => ccAt((s.pwm ? 46 : 45) + 8 * s.osc), print: (s) => `CC ${(s.pwm ? 46 : 45) + 8 * s.osc}`, say: (v) => `${Math.round(curve.pulse(v) * 100)} % pulse${v === 64 ? " (the centre: square)" : ` (${signed(v)})`}`, follows: "osc select, pwm source (lfo2: the PWM depth, CC 46; inferred)" },
   { id: "oscModEnv", label: "mod env depth", section: "osc", slot: 7, key: osc(44), print: oscPrint(44), say: depth("pitch from the mod envelope"), follows: "osc select" },
   { id: "oscLfo1", label: "lfo1 depth", section: "osc", slot: 8, key: osc(43), print: oscPrint(43), say: depth("vibrato"), follows: "osc select" },
-  { id: "mix12", label: "osc 1 · 1&2 · 2", section: "mixer", slot: 9, key: () => "mix12", print: () => "CC 72/73", say: (v) => `osc 1 ${share(mix12(v)[0])}, osc 2 ${share(mix12(v)[1])}` },
+  { id: "mix12", label: "osc 1 · 1&2 · 2", section: "mixer", slot: 9, key: () => "mix12", print: () => "CC 72/73", say: (v) => mixWords(...mix12(v)) },
   { id: "osc3", label: "osc3", section: "mixer", slot: 10, key: () => "cc74", print: () => "CC 74", say: (v) => (v === 0 ? "off" : pct(v)) },
   { id: "level", label: "level", section: "mixer", slot: 0x12, key: (s) => ccAt(75 + s.src), print: (s) => `CC ${75 + s.src}`, say: (v) => (v === 0 ? "off" : pct(v)), follows: "source" },
   { id: "cutoff", label: "frequency", section: "filter", slot: 0x0b, key: () => "cc105", print: () => "CC 105", say: (v) => `≈ ${hz(curve.cutoff(v))}` },
@@ -123,6 +124,8 @@ export const knobBySlot = new Map(KNOBS.map((k) => [k.slot, k]));
 export const sentBy = new Map<Key, { id: string; at: Partial<Selection> }>();
 for (const k of KNOBS) if (k.follows) for (let osc = 0; osc < 3; osc++) for (let lfo = 0; lfo < 2; lfo++) for (let pwm = 0; pwm < 2; pwm++) for (let src = 0; src < 3; src++) {
   const key = k.key({ osc, lfo, pwm, src });
+  // pulse width has a third source, the mod envelope (CC 47, 55, 63), which the drawn switch doesn't have: only the oscillator is taken from that
+  if (k.id === "pw") sentBy.set(`cc${47 + 8 * osc}`, { id: k.id, at: { osc } });
   if (!sentBy.has(key)) sentBy.set(key, { id: k.id, at: k.section === "lfo" ? { lfo } : k.section === "mixer" ? { src } : k.id === "pw" ? { osc, pwm } : { osc } });
 }
 

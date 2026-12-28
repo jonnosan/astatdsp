@@ -49,6 +49,7 @@ describe("a knob that follows a switch", () => {
     expect(knob("level").print(m.selection)).toBe("CC 77");
   });
   it("each such CC belongs to one knob", () => {
+    expect(sentBy.get("cc55")).toEqual({ id: "pw", at: { osc: 1 } }); // pulse width by the mod envelope
     expect([sentBy.get("cc46"), sentBy.get("cc76"), sentBy.get("cc83"), sentBy.get("cc57"), sentBy.get("cc105")]).toEqual([{ id: "pw", at: { osc: 0, pwm: 1 } }, { id: "level", at: { src: 1 } }, { id: "lfoSpeed", at: { lfo: 1 } }, { id: "detune", at: { osc: 2 } }, undefined]);
   });
 });
@@ -85,5 +86,64 @@ describe("another program chosen on the unit", () => {
     unit.choose(301);
     await sleep(600);
     expect(m.values.get("cc75")).toBe(unit.values.get("cc75"));
+  });
+});
+describe("what a review found in the first version of this", () => {
+  const cc = (u: unknown, n: number, v: number) => (u as { emit(x: Uint8Array): void }).emit(Uint8Array.from([0xb0, n, v]));
+  it("a right guess is settled by the unit's report: moving the switch later takes nothing back", async () => {
+    const { unit, m } = await connected();
+    m.turn(knob("detune"), 90);
+    await sleep(600);
+    unit.switches.set("oscSelect", 1);
+    unit.turn("detune", 40);
+    await sleep(50);
+    expect([m.values.get("cc41"), m.values.get("cc49")]).toEqual([90, unit.values.get("cc49")]);
+    expect(m.selection.osc).toBe(1);
+  });
+  it("the mix knob goes on past its middle in single steps; a late report of an older place doesn't pull it back", async () => {
+    const { unit, m } = await connected(), k = knob("mix12"), seen: number[] = [];
+    m.turn(k, 82);
+    for (let i = 0; i < 5; i++) { m.turn(k, m.valueOf(k)! + 1); await sleep(500); seen.push(m.valueOf(k)!); }
+    expect(seen).toEqual([83, 84, 85, 86, 87]);
+    m.turn(k, 100);
+    const [a, b] = mix12(60);
+    cc(unit, 72, a); cc(unit, 73, b);
+    expect(m.valueOf(k)).toBe(100);
+  });
+  it("two levels that the knob can't make are said as they are", async () => {
+    const { unit, m } = await connected();
+    cc(unit, 72, 60); cc(unit, 73, 60);
+    await sleep(20);
+    expect(m.sayOf(knob("mix12"))).toBe("osc 1 48 %, osc 2 48 %");
+  });
+  it("a program chosen while a job has the unit is read after the job, and not before", async () => {
+    const { unit, m } = await connected();
+    m.go("Play");
+    let end = () => undefined as void;
+    const job = m.session!.busy.begin("a job", { job: true, controls: true, all: true } as never) as () => void;
+    end = job;
+    const at = m.values.get("cc105");
+    unit.choose(301);
+    await sleep(900);
+    expect(m.values.get("cc105")).toBe(at);
+    end();
+    await until(() => m.values.get("cc105") === unit.values.get("cc105") && m.values.get("cc105") !== at);
+  });
+  it("a knob turned while the sound is on its way keeps its place", async () => {
+    const { unit, m } = await connected();
+    m.turn(knob("cutoff"), 111);
+    const old = new Uint8Array(128).fill(5);
+    m.takeSound(old, Date.now() - 50);
+    expect([m.values.get("cc105"), m.values.get("cc106")]).toEqual([111, 5]);
+    m.takeSound(old, Date.now() + 1);
+    expect(m.values.get("cc105")).toBe(5);
+    await m.session!.idle();
+    await sleep(30);
+    expect(unit.values.get("cc105")).toBe(111);
+  });
+  it("the demo's plain sound has both oscillators full", () => {
+    const m = model();
+    m.startDemo("3.0.05");
+    expect([m.unit!.get("cc72"), m.unit!.get("cc73"), m.unit!.get("mix12")]).toEqual([126, 126, 84]);
   });
 });

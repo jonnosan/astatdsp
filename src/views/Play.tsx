@@ -41,7 +41,7 @@ export function PlayView({ m }: { m: Model }) {
         <Section m={m} title="Mixer and LFOs" ids={["mix12", "osc3", "level", "lfoSpeed", "lfoDelay", "volume", "porta"]} />
       </div>
       <p class="dim">Values marked ≈ come from the manual's ranges on an even curve: the A-Station's own curves weren't measured. The LFO speed has no ≈: it is the
-        OS's own arithmetic, checked on our unit. Knob values are read from the unit's current sound when it connects, then follow its CCs. <Untested id="dumps" /></p>
+        OS's own arithmetic, checked on our unit. Knob values are read from the unit's current sound when it connects and when another program is chosen on it, and follow its CCs. <Untested id="dumps" /></p>
     </>
   );
 }
@@ -54,7 +54,7 @@ function Section({ m, title, ids }: { m: Model; title: string; ids: string[] }) 
       <table><tbody>
         {ks.map((k) => {
           const v = m.valueOf(k);
-          return <tr key={k.id}><td>{k.label} <span class="mono">{k.print(m.selection)}</span></td><td>{v === null ? <span class="dim">not read</span> : `${v} · ${k.say(v)}`}</td></tr>;
+          return <tr key={k.id}><td>{k.label} <span class="mono">{k.print(m.selection)}</span></td><td>{v === null ? <span class="dim">not read</span> : `${v} · ${m.sayOf(k)}`}</td></tr>;
         })}
       </tbody></table>
     </div>

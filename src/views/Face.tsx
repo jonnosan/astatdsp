@@ -218,15 +218,15 @@ function KeyView({ k, m }: { k: P["keys"][number]; m: Model }) {
 function KnobView({ k, d, m }: { k: P["knobs"][number]; d: KnobDef; m: Model }) {
   const v = m.valueOf(d);
   const known = v !== null;
-  const val = v ?? 64;
+  const lo = d.part?.lo ?? 0, hi = d.part?.hi ?? 127, val = Math.max(lo, Math.min(hi, v ?? 64)); // a stored sound may hold more than the knob can set: its end, then
   /** a drag: where it began, and for a touch which way it goes once it has moved (up and down turns, sideways scrolls) */
   const drag = useRef<{ y: number; x: number; v: number; touch: boolean; axis: "" | "x" | "y"; lastX: number } | null>(null);
   const set = (n: number) => m.turn(d, n);
-  const lo = d.part?.lo ?? 0, hi = d.part?.hi ?? 127, pull = 1.5 * (127 / (hi - lo)), few = hi - lo < 40; // the same way of the hand for the whole turn
-  const angle = -135 + (270 * (Math.max(lo, Math.min(hi, val)) - lo)) / (hi - lo);
+  const pull = 1.5 * (127 / (hi - lo)), few = hi - lo < 40; // the same way of the hand for the whole turn
+  const angle = -135 + (270 * (val - lo)) / (hi - lo);
   const t = ((angle - 90) * Math.PI) / 180, r = k.r;
   const off = m.ignored(d.id);
-  const words = `${known ? `${val}: ${d.say(val)}` : "not read yet"}${off ? `; ${off}` : ""}`;
+  const words = `${known ? `${v}: ${m.sayOf(d)}` : "not read yet"}${off ? `; ${off}` : ""}`;
   const ccText = d.print(m.selection);
   return (
     <g class={`control knob ${known ? "" : "unread"} ${off ? "ignored" : ""}`} role="slider" tabindex={0} aria-label={`${d.label} (${ccText})`} aria-valuemin={lo} aria-valuemax={hi} aria-valuenow={known ? val : undefined} aria-valuetext={words} data-knob={d.id}

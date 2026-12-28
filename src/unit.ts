@@ -50,7 +50,7 @@ const BRASS1_CC: Record<string, number> = { cc75: 0, cc76: 0 };
 
 /** The init sound, and the few patches of ours a program change chooses from by the program's last digit. */
 const INIT: Record<string, number> = {
-  cc5: 0, cc7: 100, cc80: 70, cc82: 0, cc83: 50, cc85: 0, mix12: 64, cc74: 0, cc75: 0, cc76: 0, cc77: 0,
+  cc5: 0, cc7: 100, cc80: 70, cc82: 0, cc83: 50, cc85: 0, mix12: 84, cc74: 0, cc75: 0, cc76: 0, cc77: 0,
   cc105: 90, cc106: 10, cc102: 64, n11: 0, cc107: 64, cc108: 0, cc109: 60, cc110: 110, cc111: 30,
   cc114: 0, cc115: 50, cc116: 0, cc117: 30, cc91: 0,
 };
