@@ -16,7 +16,9 @@ file, and back. The page has a demo unit, so you can try it with nothing connect
 | [dsp/](dsp/) | brass1, our DSP voice's source |
 | [technical notes](https://github.com/jonnosan/jtx-undocumented-midi-details/tree/main/a-station) | the A-Station's MIDI, memory and update format, as we found them |
 
-No firmware image is here, and no Novation code or data is in the repo or the page: the build checks a few short stock
+No firmware image is here. One piece of Novation's code is: the DSP program brass1 starts the chip as Novation's OS 2.1.02 does (58
+words of its set-up are the same, word for word, and a few before them), and part of its exchange with the main processor follows
+theirs. The sound itself is written for this project. For OS 3.0.05 the build checks a few short stock
 fragments by their SHA-256 only, and the page makes OS 3.0.05 from your own copy of Novation's file, in your browser,
 taking from it the 28 stock bytes our gate stubs carry (the instructions they displace). It uploads nothing. Nothing needs the case opened.
 

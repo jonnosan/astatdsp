@@ -26,7 +26,9 @@ Novation's A-Station OS, which is Focusrite's and is not in this repository.
 ## Novation's
 
 Novation and A-Station are Focusrite's names, used only to say what this page works with. Not made or endorsed by Novation or
-Focusrite. No Novation code or data is in the repo or the page: `src/firmware/recipe.ts` holds our own bytes, and for theirs
+Focusrite. One piece of Novation's code is in the repo and the page: brass1 (`dsp/brass1.asm`, `src/dsp/brass1.ts`) starts the DSP as
+Novation's OS 2.1.02 does, 58 words of it the same, word for word, and a few before them; part of its handshake with the main
+processor follows theirs. The sound itself is written for this project. For OS 3.0.05, `src/firmware/recipe.ts` holds our own bytes, and for theirs
 places, lengths and a SHA-256. The build (`firmware/build.py`) checks a few short stock fragments by their SHA-256 only; the
 page takes the 28 stock bytes our gate stubs displace from the owner's own file. The owner's copy of Novation's `astat2102.syx` is changed in the owner's browser. The panel is our
 own drawing from photos of our unit; the demo unit's sound, display font and stored programs are ours (none of Novation's

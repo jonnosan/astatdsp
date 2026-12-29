@@ -1,5 +1,7 @@
 ; brass1.asm: the source of brass1, the DSP voice the astatdsp page loads (Voices tab). Ours: written for this project by
-; Jonno Downes and Claude, MIT licensed (LICENSE in this repo). It contains no Novation code or data; the exponential table it
+; Jonno Downes and Claude, MIT licensed (LICENSE in this repo), but for
+; two parts that follow Novation's OS 2.1.02: the start-up (58 words are the same as its P:0x10F-0x148, and a few before them)
+; and part of the handshake with the H8 (its P:0x3F0-0x411). Both are marked below. The exponential table it
 ; needs at Y:0x200 is computed by the page (src/dsp/blob.ts expTable), not taken from the stock OS.
 ; Assembled by tools/make_brass1.py with dspasm (a two-pass assembler around the dsp56300 emulator's line assembler) into
 ; src/dsp/brass1.ts. Below, unchanged, the file as it is in our own working tree (poly.asm, not public, 26 Dec 2026).

@@ -87,7 +87,7 @@ export function HelpView({ m }: { m: Model }) {
         The A-Station's messages, its update file, its program layout and its memory were worked out from Novation's OS 2.1.02, read with <Out href="https://ghidra-sre.org/">Ghidra</Out> (Apache 2.0), from Novation's user guide, and from our own unit.
         Our DSP program brass1 was assembled and tried with the open <Out href="https://github.com/dsp56300/dsp56300">dsp56300</Out> emulator (GPL 3.0): its line assembler and its DSP56300 core, used to make the page, not in it.
         The full list with licences is in THIRD-PARTY.txt beside the page.</p>
-      <p>No Novation firmware and none of Novation's factory sounds are in this page or its repo: the page holds only our own bytes, makes the firmware file from yours, and the demo unit's programs are made-up sounds of ours.
+      <p>No Novation firmware file and none of Novation's factory sounds are in this page or its repo: the page makes the firmware file from yours. One piece of Novation's code is here: our DSP program brass1 starts the chip as Novation's OS does, and part of its exchange with the main processor follows theirs; its sound is our own, and the demo unit's programs are made-up sounds of ours.
         Not made or endorsed by Novation or Focusrite. Novation and A-Station are Focusrite's names, used only to say what this works with. This page and our firmware's own code are MIT licensed.</p>
 
       <h2 id="h-privacy">Privacy</h2>
