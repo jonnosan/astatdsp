@@ -41,7 +41,7 @@ import { Sounds } from "./sounds.js";
 import { DemoUnit, VERSION, keyName, type Firmware } from "./unit.js";
 
 export const REPO = "jonnosan/astatdsp";
-export const SOURCES = { firmware: `https://github.com/${REPO}/tree/main/firmware`, page: `https://github.com/${REPO}`, notes: "https://github.com/jonnosan/jtx-undocumented-midi-details/tree/main/a-station" };
+export const SOURCES = { firmware: `https://github.com/${REPO}/tree/main/firmware`, page: `https://github.com/${REPO}`, notes: "https://wiki.jamtronix.com/a-station/" };
 export const TABS = ["Start", "Play", "Sounds", "Voices (DSP)", "Firmware", "MIDI log", "Help"] as const;
 export type Tab = (typeof TABS)[number];
 /** A tab's name in the address ("#voices-dsp"), so that Back goes to the tab before. */

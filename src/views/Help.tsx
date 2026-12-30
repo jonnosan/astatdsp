@@ -73,7 +73,7 @@ export function HelpView({ m }: { m: Model }) {
         <li>Novation's A-Station user guide and OS 2.1.02: <Out href={NOVATION_DOWNLOADS}>Novation's downloads for the A-Station</Out> (on Focusrite's site).</li>
         <li>How to put our firmware on: the <Go m={m} to="Firmware">Firmware tab</Go>. Our firmware's source, build script and README: <Out href={SOURCES.firmware}>firmware/</Out>.</li>
         <li>This page's source: <Out href={SOURCES.page}>github.com/jonnosan/astatdsp</Out>.</li>
-        <li>Our technical notes on the A-Station (its messages, its memory and the undocumented parts): <Out href={SOURCES.notes}>jtx-undocumented-midi-details, a-station</Out>.</li>
+        <li>Our technical notes on the A-Station (its messages, its memory and the undocumented parts): <Out href={SOURCES.notes}>the A-Station on the Jamtronix wiki</Out>.</li>
       </ul>
 
       <h2 id="h-tried">What was tried on a unit</h2>
